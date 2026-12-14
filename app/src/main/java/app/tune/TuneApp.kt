@@ -1,0 +1,26 @@
+package app.tune
+
+import android.app.Application
+import app.tune.convert.Converter
+import app.tune.data.TuneDatabase
+import app.tune.player.PlayerController
+import app.tune.update.Updater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/** Holds the app-wide singletons; conversions live here so they survive screen changes. */
+class TuneApp : Application() {
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    val database by lazy { TuneDatabase.create(this) }
+    val converter by lazy { Converter(this, database.dao(), appScope) }
+    val player by lazy { PlayerController(this, appScope) }
+    val updater by lazy { Updater(this, appScope) }
+
+    override fun onCreate() {
+        super.onCreate()
+        converter.warmUp()
+    }
+}

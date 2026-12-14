@@ -1,0 +1,18 @@
+# Gradle / build
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+
+# Local machine
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing keys never go to the repo
+*.jks
+*.keystore

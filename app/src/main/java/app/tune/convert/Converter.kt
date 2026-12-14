@@ -1,0 +1,229 @@
+package app.tune.convert
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import app.tune.data.Song
+import app.tune.data.TuneDao
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**------------------------------------------------------------------------------------------------
+ * Models
+ *-----------------------------------------------------------------------------------------------*/
+
+enum class AudioFormat(val extension: String, val label: String) {
+    M4A("m4a", "AAC"),
+    MP3("mp3", "MP3"),
+    OPUS("opus", "Opus")
+}
+
+sealed interface ConversionStage {
+    data object Preparing : ConversionStage
+    data class Downloading(val progress: Float, val etaSeconds: Long) : ConversionStage
+    data object Converting : ConversionStage
+    data class Done(val songId: Long, val alreadyExisted: Boolean) : ConversionStage
+    data class Failed(val message: String) : ConversionStage
+}
+
+@Immutable
+data class ConversionTask(
+    val id: String,
+    val url: String,
+    val format: AudioFormat,
+    val title: String? = null,
+    val artist: String? = null,
+    val thumbnailUrl: String? = null,
+    val stage: ConversionStage = ConversionStage.Preparing
+) {
+    val isActive: Boolean
+        get() = stage !is ConversionStage.Done && stage !is ConversionStage.Failed
+}
+
+/**------------------------------------------------------------------------------------------------
+ * Converter
+ *-----------------------------------------------------------------------------------------------*/
+
+/** Turns a video link into a song in the library: yt-dlp downloads the audio, FFmpeg converts it. */
+class Converter(
+    private val context: Context,
+    private val dao: TuneDao,
+    private val scope: CoroutineScope
+) {
+
+    private val musicDir = File(context.filesDir, "music").apply { mkdirs() }
+    private val engineMutex = Mutex()
+    private var engineReady = false
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    private val _tasks = MutableStateFlow<List<ConversionTask>>(emptyList())
+    val tasks: StateFlow<List<ConversionTask>> = _tasks.asStateFlow()
+
+    /** Unpacks Python, yt-dlp and FFmpeg, then refreshes yt-dlp once a day: YouTube breaks old versions. */
+    fun warmUp() {
+        scope.launch(Dispatchers.IO) { runCatching { ensureEngine() } }
+    }
+
+    fun convert(url: String, format: AudioFormat) {
+        val task = ConversionTask(id = UUID.randomUUID().toString(), url = url, format = format)
+        _tasks.update { listOf(task) + it }
+        jobs[task.id] = scope.launch(Dispatchers.IO) {
+            runCatching { run(task) }
+                .onFailure { error -> updateTask(task.id) { copy(stage = ConversionStage.Failed(error.readableMessage())) } }
+            jobs.remove(task.id)
+        }
+    }
+
+    fun cancel(taskId: String) {
+        YoutubeDL.getInstance().destroyProcessById(taskId)
+        jobs.remove(taskId)?.cancel()
+        dismiss(taskId)
+    }
+
+    fun dismiss(taskId: String) {
+        _tasks.update { tasks -> tasks.filterNot { it.id == taskId } }
+    }
+
+    fun clearFinished() {
+        _tasks.update { tasks -> tasks.filter { it.isActive } }
+    }
+
+    private suspend fun run(task: ConversionTask) {
+        ensureEngine()
+        val ytdl = YoutubeDL.getInstance()
+
+        val info = ytdl.getInfo(YoutubeDLRequest(task.url).addOption("--no-playlist"))
+        val sourceId = info.id ?: task.url
+        val metadata = TrackMetadata.parse(rawTitle = info.title ?: info.fulltitle.orEmpty(), uploader = info.uploader)
+        updateTask(task.id) {
+            copy(title = metadata.title, artist = metadata.artist, thumbnailUrl = info.thumbnail)
+        }
+
+        dao.findBySource(sourceId)?.takeIf { File(it.filePath).exists() }?.let { existing ->
+            updateTask(task.id) { copy(stage = ConversionStage.Done(existing.id, alreadyExisted = true)) }
+            return
+        }
+
+        val request = YoutubeDLRequest(task.url).apply {
+            addOption("--no-playlist")
+            addOption("--no-mtime")
+            addOption("-f", "bestaudio/best")
+            addOption("-x")
+            addOption("--audio-format", task.format.extension)
+            addOption("--audio-quality", "0")
+            addOption("--write-thumbnail")
+            addOption("--convert-thumbnails", "jpg")
+            addOption("-o", "${musicDir.absolutePath}/%(id)s.%(ext)s")
+        }
+        updateTask(task.id) { copy(stage = ConversionStage.Downloading(0f, -1)) }
+        ytdl.execute(request, task.id) { progress, eta, line ->
+            val stage = when {
+                line.contains("[ExtractAudio]") || line.contains("[ThumbnailsConvertor]") -> ConversionStage.Converting
+                else -> ConversionStage.Downloading((progress / 100f).coerceIn(0f, 1f), eta)
+            }
+            updateTask(task.id) { if (this.stage is ConversionStage.Converting) this else copy(stage = stage) }
+        }
+
+        val audio = File(musicDir, "$sourceId.${task.format.extension}")
+        check(audio.exists()) { "Файл не создан" }
+        val artwork = File(musicDir, "$sourceId.jpg").takeIf { it.exists() }
+
+        val songId = dao.insertSong(
+            Song(
+                sourceId = sourceId,
+                title = metadata.title,
+                artist = metadata.artist,
+                durationMs = info.duration * 1000L,
+                filePath = audio.absolutePath,
+                artworkPath = artwork?.absolutePath
+            )
+        )
+        updateTask(task.id) { copy(stage = ConversionStage.Done(songId, alreadyExisted = false)) }
+    }
+
+    private suspend fun ensureEngine() = engineMutex.withLock {
+        if (engineReady) return@withLock
+        withContext(Dispatchers.IO) {
+            YoutubeDL.getInstance().init(context)
+            FFmpeg.getInstance().init(context)
+            engineReady = true
+            refreshYtDlpIfStale()
+        }
+    }
+
+    private fun refreshYtDlpIfStale() {
+        val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
+        val lastUpdate = prefs.getLong(KEY_LAST_UPDATE, 0)
+        if (System.currentTimeMillis() - lastUpdate < UPDATE_INTERVAL_MS) return
+        runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE) }
+            .onSuccess { prefs.edit().putLong(KEY_LAST_UPDATE, System.currentTimeMillis()).apply() }
+    }
+
+    private fun updateTask(id: String, transform: ConversionTask.() -> ConversionTask) {
+        _tasks.update { tasks -> tasks.map { if (it.id == id) it.transform() else it } }
+    }
+
+    private fun Throwable.readableMessage(): String {
+        val text = message.orEmpty()
+        return when {
+            text.contains("Unsupported URL", ignoreCase = true) -> "Ссылка не поддерживается"
+            text.contains("Private video", ignoreCase = true) -> "Видео закрыто автором"
+            text.contains("unavailable", ignoreCase = true) -> "Видео недоступно"
+            text.contains("Unable to resolve host", ignoreCase = true) ||
+                text.contains("network", ignoreCase = true) -> "Нет подключения к интернету"
+            else -> text.lineSequence().lastOrNull { it.isNotBlank() }?.take(140) ?: "Не удалось конвертировать"
+        }
+    }
+
+    private companion object {
+        const val KEY_LAST_UPDATE = "ytdlp_last_update"
+        const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
+    }
+}
+
+/**------------------------------------------------------------------------------------------------
+ * Metadata
+ *-----------------------------------------------------------------------------------------------*/
+
+/** Splits "Artist - Title (Official Video)" into a clean title and artist. */
+data class TrackMetadata(val title: String, val artist: String) {
+
+    companion object {
+        private val noise = Regex(
+            """\s*[(\[](official|music|lyric|lyrics|audio|video|visualizer|hd|4k|mv|clip|премьера|клип)[^)\]]*[)\]]""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun parse(rawTitle: String, uploader: String?): TrackMetadata {
+            val cleanTitle = rawTitle.replace(noise, "").trim()
+            val channel = uploader.orEmpty()
+                .removeSuffix(" - Topic")
+                .removeSuffix("VEVO")
+                .trim()
+            val parts = cleanTitle.split(" - ", " – ", " — ", limit = 2)
+            return if (parts.size == 2 && parts.all { it.isNotBlank() }) {
+                TrackMetadata(title = parts[1].trim(), artist = parts[0].trim())
+            } else {
+                TrackMetadata(title = cleanTitle.ifBlank { rawTitle }, artist = channel.ifBlank { "Неизвестный артист" })
+            }
+        }
+    }
+}
+
+/** Pulls the first web link out of shared text such as "Look at this https://youtu.be/…". */
+fun extractUrl(text: String): String? =
+    Regex("""https?://\S+""").find(text)?.value?.trimEnd('.', ',', ')', ']')
