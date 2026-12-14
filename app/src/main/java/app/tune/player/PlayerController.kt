@@ -54,6 +54,7 @@ class PlayerController(
     private val scope: CoroutineScope
 ) {
 
+    private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
     private var controller: MediaController? = null
     private var progressJob: Job? = null
     private val pending = mutableListOf<(MediaController) -> Unit>()
@@ -62,7 +63,12 @@ class PlayerController(
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                saveModes(player)
+            }
+            publish(player)
+        }
     }
 
     fun connect() {
@@ -73,6 +79,7 @@ class PlayerController(
             {
                 val connected = future.get()
                 controller = connected
+                restoreModes(connected)
                 connected.addListener(listener)
                 publish(connected)
                 pending.forEach { it(connected) }
@@ -82,9 +89,10 @@ class PlayerController(
         )
     }
 
-    fun play(queue: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) = withController { player ->
-        player.shuffleModeEnabled = shuffle
-        val start = if (shuffle) queue.indices.random() else startIndex
+    /** [forceShuffle] turns shuffle on; otherwise the mode the user picked stays as it is. */
+    fun play(queue: List<Song>, startIndex: Int = 0, forceShuffle: Boolean = false) = withController { player ->
+        if (forceShuffle) player.shuffleModeEnabled = true
+        val start = if (forceShuffle) queue.indices.random() else startIndex
         player.setMediaItems(queue.map { it.toMediaItem() }, start, 0L)
         player.prepare()
         player.play()
@@ -104,6 +112,18 @@ class PlayerController(
     }
 
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+
+    private fun restoreModes(player: Player) {
+        player.shuffleModeEnabled = prefs.getBoolean(KEY_SHUFFLE, false)
+        player.repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+    }
+
+    private fun saveModes(player: Player) {
+        prefs.edit()
+            .putBoolean(KEY_SHUFFLE, player.shuffleModeEnabled)
+            .putInt(KEY_REPEAT, player.repeatMode)
+            .apply()
+    }
 
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {
@@ -191,5 +211,7 @@ class PlayerController(
     private companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
         const val PROGRESS_TICK_MS = 250L
+        const val KEY_SHUFFLE = "shuffle"
+        const val KEY_REPEAT = "repeat"
     }
 }
