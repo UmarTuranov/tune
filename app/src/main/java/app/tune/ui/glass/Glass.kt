@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
@@ -53,6 +54,12 @@ fun Color.forGlass(): Color = if (isGlassBlurSupported) this else copy(alpha = 0
  * Static glass surface
  *-----------------------------------------------------------------------------------------------*/
 
+/**
+ * True when the backdrop under overlays is already blurred (the player's cover):
+ * glass then skips its own blur and lens, which would be invisible but cost every frame.
+ */
+val LocalBackdropPreBlurred = staticCompositionLocalOf { false }
+
 /** Frosted, refracting glass for panels that don't react to touch: mini player, sheets, dialogs. */
 @Composable
 fun Modifier.glass(
@@ -64,13 +71,16 @@ fun Modifier.glass(
     shadow: Boolean = true
 ): Modifier {
     val isDark = TuneTheme.colors.isDark
+    val preBlurred = LocalBackdropPreBlurred.current
     return drawBackdrop(
         backdrop = backdrop,
         shape = shape,
         effects = {
             colorControls(brightness = if (isDark) 0f else 0.1f, saturation = 1.6f)
-            blur(blurRadius.toPx())
-            lens(refraction.toPx(), refraction.toPx() * 2f)
+            if (!preBlurred) {
+                blur(blurRadius.toPx())
+                lens(refraction.toPx(), refraction.toPx() * 2f)
+            }
         },
         highlight = { Highlight.Default.copy(alpha = if (isDark) 0.6f else 1f) },
         shadow = if (shadow) ({ Shadow(radius = 20.dp, color = Color.Black.copy(alpha = 0.12f)) }) else null,
@@ -92,6 +102,7 @@ fun LiquidButton(
     surfaceColor: Color = TuneTheme.colors.glassContainer,
     height: Dp = 48.dp,
     horizontalPadding: Dp = 16.dp,
+    refractive: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
     val animationScope = rememberCoroutineScope()
@@ -105,8 +116,10 @@ fun LiquidButton(
                 shape = { Capsule() },
                 effects = {
                     vibrancy()
-                    blur(2.dp.toPx())
-                    lens(12.dp.toPx(), 24.dp.toPx())
+                    if (refractive) {
+                        blur(2.dp.toPx())
+                        lens(12.dp.toPx(), 24.dp.toPx())
+                    }
                 },
                 layerBlock = {
                     val width = size.width
@@ -149,7 +162,11 @@ fun LiquidButton(
     )
 }
 
-/** Round glass icon button, the iOS 26 toolbar look. */
+/**
+ * Round glass icon button, the iOS 26 toolbar look.
+ * [refractive] off skips blur and lens: over an already blurred backdrop they are
+ * invisible but cost a shader pass every frame.
+ */
 @Composable
 fun LiquidIconButton(
     onClick: () -> Unit,
@@ -159,6 +176,7 @@ fun LiquidIconButton(
     size: Dp = 44.dp,
     tint: Color = Color.Unspecified,
     surfaceColor: Color = TuneTheme.colors.glassContainer,
+    refractive: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     LiquidButton(
@@ -166,6 +184,7 @@ fun LiquidIconButton(
         backdrop = backdrop,
         tint = tint,
         surfaceColor = surfaceColor,
+        refractive = refractive,
         height = size,
         horizontalPadding = 0.dp,
         modifier = modifier

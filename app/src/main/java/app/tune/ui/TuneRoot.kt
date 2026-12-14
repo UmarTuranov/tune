@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import app.tune.ui.components.GlassSheet
 import app.tune.ui.components.Icon
 import app.tune.ui.glass.LiquidBottomTab
 import app.tune.ui.glass.LiquidBottomTabs
+import app.tune.ui.glass.LocalBackdropPreBlurred
 import app.tune.ui.glass.glass
 import app.tune.ui.player.MiniPlayer
 import app.tune.ui.player.NowPlayingScreen
@@ -137,7 +139,8 @@ fun TuneRoot(vm: MainViewModel) {
     val contentBackdrop = rememberLayerBackdrop()
     val sceneBackdrop = rememberLayerBackdrop()
     val playerBackdrop = rememberLayerBackdrop()
-    val overlayBackdrop = if (playerExpanded && player.nowPlaying != null) playerBackdrop else sceneBackdrop
+    val overPlayer = playerExpanded && player.nowPlaying != null
+    val overlayBackdrop = if (overPlayer) playerBackdrop else sceneBackdrop
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -263,38 +266,40 @@ fun TuneRoot(vm: MainViewModel) {
             }
         }
 
-        Overlays(
-            overlay = overlay,
-            songs = songs,
-            playlists = playlists,
-            vm = vm,
-            backdrop = overlayBackdrop,
-            onChange = { overlay = it },
-            onToast = { toast = it },
-            onPlaylistDeleted = { openPlaylistId = null }
-        )
-
-        GlassSheet(visible = update !is UpdateState.Idle, backdrop = overlayBackdrop, onDismiss = vm.updater::later) {
-            UpdateContent(
-                state = update,
-                onUpdate = vm.updater::download,
-                onInstall = vm.updater::install,
-                onLater = vm.updater::later,
-                onSkip = vm.updater::skip
+        CompositionLocalProvider(LocalBackdropPreBlurred provides overPlayer) {
+            Overlays(
+                overlay = overlay,
+                songs = songs,
+                playlists = playlists,
+                vm = vm,
+                backdrop = overlayBackdrop,
+                onChange = { overlay = it },
+                onToast = { toast = it },
+                onPlaylistDeleted = { openPlaylistId = null }
             )
-        }
 
-        AnimatedVisibility(
-            visible = toast != null,
-            enter = slideInVertically(spring(0.6f, Spring.StiffnessMedium)) { -it * 2 } + fadeIn(),
-            exit = slideOutVertically { -it * 2 } + fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 8.dp)
-        ) {
-            Box(Modifier.glass(overlayBackdrop, tint = colors.card.copy(alpha = 0.7f))) {
-                ToastContent(toast.orEmpty())
+            GlassSheet(visible = update !is UpdateState.Idle, backdrop = overlayBackdrop, onDismiss = vm.updater::later) {
+                UpdateContent(
+                    state = update,
+                    onUpdate = vm.updater::download,
+                    onInstall = vm.updater::install,
+                    onLater = vm.updater::later,
+                    onSkip = vm.updater::skip
+                )
+            }
+
+            AnimatedVisibility(
+                visible = toast != null,
+                enter = slideInVertically(spring(0.6f, Spring.StiffnessMedium)) { -it * 2 } + fadeIn(),
+                exit = slideOutVertically { -it * 2 } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 8.dp)
+            ) {
+                Box(Modifier.glass(overlayBackdrop, tint = colors.card.copy(alpha = 0.7f))) {
+                    ToastContent(toast.orEmpty())
+                }
             }
         }
     }

@@ -80,6 +80,9 @@ class DampedDragAnimation(
             }
         ) { change, dragAmount ->
             onDrag(size, dragAmount)
+            // Keep the movement (not the touch-down, taps must still work): otherwise
+            // the player behind also drags down while seeking.
+            if (dragAmount != Offset.Zero) change.consume()
         }
     }
 

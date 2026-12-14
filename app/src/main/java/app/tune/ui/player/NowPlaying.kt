@@ -297,7 +297,8 @@ private fun TitleRow(
             backdrop = backdrop,
             contentDescription = if (isFavorite) "Убрать из избранного" else "В избранное",
             size = 40.dp,
-            surfaceColor = GlassOnArt
+            surfaceColor = GlassOnArt,
+            refractive = false
         ) {
             AnimatedContent(
                 targetState = isFavorite,
@@ -320,7 +321,8 @@ private fun TitleRow(
             backdrop = backdrop,
             contentDescription = "Ещё",
             size = 40.dp,
-            surfaceColor = GlassOnArt
+            surfaceColor = GlassOnArt,
+            refractive = false
         ) {
             Icon(Icons.Rounded.MoreHoriz, null, tint = OnArt, size = 22.dp)
         }
@@ -389,7 +391,8 @@ private fun TransportControls(
             backdrop = backdrop,
             contentDescription = if (isPlaying) "Пауза" else "Играть",
             size = 84.dp,
-            surfaceColor = GlassOnArt
+            surfaceColor = GlassOnArt,
+            refractive = false
         ) {
             AnimatedContent(
                 targetState = isPlaying,
@@ -449,7 +452,8 @@ private fun ModeButton(
         contentDescription = description,
         size = 44.dp,
         tint = if (active) Color.White.copy(alpha = 0.9f) else Color.Unspecified,
-        surfaceColor = GlassOnArt
+        surfaceColor = GlassOnArt,
+        refractive = false
     ) {
         Icon(icon, null, tint = if (active) Color.Black else OnArtSecondary, size = 22.dp)
     }
