@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import app.tune.BuildConfig
@@ -65,7 +66,8 @@ class Updater(
     /** [force] ignores a skipped version; [onResult] gets a short message when there is nothing to offer. */
     fun check(force: Boolean = false, onResult: (String) -> Unit = {}) {
         scope.launch {
-            val release = runCatching { withContext(Dispatchers.IO) { fetchLatest() } }.getOrElse {
+            val release = runCatching { withContext(Dispatchers.IO) { fetchLatest() } }.getOrElse { error ->
+                Log.w(TAG, "Update check failed", error)
                 onResult("Не удалось проверить обновления")
                 return@launch
             }
@@ -196,6 +198,7 @@ class Updater(
         }
 
     private companion object {
+        const val TAG = "TuneUpdater"
         const val KEY_SKIPPED = "skipped_version"
         const val DEFAULT_BUFFER = 64 * 1024
     }
