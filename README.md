@@ -9,6 +9,16 @@ iOS 26 look with real Liquid Glass, built with Kotlin and Jetpack Compose.
 - **Player** — mini player and full-screen player, background playback with media controls.
 - **Updates** — the app checks GitHub Releases and installs new versions itself.
 
+## Screenshots
+
+| Library | Player | Playlists |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/library.png" width="240"> | <img src="docs/screenshots/player.png" width="240"> | <img src="docs/screenshots/playlists.png" width="240"> |
+
+| Playlist | Song actions | Converter | Update |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/playlist.png" width="180"> | <img src="docs/screenshots/actions.png" width="180"> | <img src="docs/screenshots/converter.png" width="180"> | <img src="docs/screenshots/update.png" width="180"> |
+
 ## Stack
 
 Jetpack Compose · [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (backdrop) ·
