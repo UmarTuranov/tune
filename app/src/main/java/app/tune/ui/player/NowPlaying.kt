@@ -87,6 +87,7 @@ import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.glass.LiquidSlider
 import app.tune.ui.theme.TuneTheme
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
@@ -112,14 +113,14 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onMore: () -> Unit
+    onMore: () -> Unit,
+    artBackdrop: LayerBackdrop = rememberLayerBackdrop()
 ) {
     val song = state.nowPlaying ?: return
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
     val dismissThreshold = with(density) { 140.dp.toPx() }
-    val artBackdrop = rememberLayerBackdrop()
 
     BackHandler(onBack = onDismiss)
     LightSystemBarIcons()

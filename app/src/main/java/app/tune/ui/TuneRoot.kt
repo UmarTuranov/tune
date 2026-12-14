@@ -132,8 +132,12 @@ fun TuneRoot(vm: MainViewModel) {
 
     // contentBackdrop: what the tab bar and mini player refract.
     // sceneBackdrop: everything incl. the player, for sheets and toasts on top.
+    // playerBackdrop: only the player's blurred cover; over the player, sheets sample it
+    // instead of the whole scene, so its glass buttons are not re-rendered every frame.
     val contentBackdrop = rememberLayerBackdrop()
     val sceneBackdrop = rememberLayerBackdrop()
+    val playerBackdrop = rememberLayerBackdrop()
+    val overlayBackdrop = if (playerExpanded && player.nowPlaying != null) playerBackdrop else sceneBackdrop
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -253,7 +257,8 @@ fun TuneRoot(vm: MainViewModel) {
                     onToggleShuffle = vm.player::toggleShuffle,
                     onCycleRepeat = vm.player::cycleRepeat,
                     onToggleFavorite = { current?.let(vm::toggleFavorite) },
-                    onMore = { current?.let { showSongActions(it, null) } }
+                    onMore = { current?.let { showSongActions(it, null) } },
+                    artBackdrop = playerBackdrop
                 )
             }
         }
@@ -263,13 +268,13 @@ fun TuneRoot(vm: MainViewModel) {
             songs = songs,
             playlists = playlists,
             vm = vm,
-            backdrop = sceneBackdrop,
+            backdrop = overlayBackdrop,
             onChange = { overlay = it },
             onToast = { toast = it },
             onPlaylistDeleted = { openPlaylistId = null }
         )
 
-        GlassSheet(visible = update !is UpdateState.Idle, backdrop = sceneBackdrop, onDismiss = vm.updater::later) {
+        GlassSheet(visible = update !is UpdateState.Idle, backdrop = overlayBackdrop, onDismiss = vm.updater::later) {
             UpdateContent(
                 state = update,
                 onUpdate = vm.updater::download,
@@ -288,7 +293,7 @@ fun TuneRoot(vm: MainViewModel) {
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(top = 8.dp)
         ) {
-            Box(Modifier.glass(sceneBackdrop, tint = colors.card.copy(alpha = 0.7f))) {
+            Box(Modifier.glass(overlayBackdrop, tint = colors.card.copy(alpha = 0.7f))) {
                 ToastContent(toast.orEmpty())
             }
         }
