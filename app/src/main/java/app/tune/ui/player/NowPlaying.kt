@@ -1,18 +1,20 @@
 package app.tune.ui.player
 
 import android.app.Activity
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
@@ -57,10 +59,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -84,7 +86,6 @@ import app.tune.ui.components.pressable
 import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.glass.LiquidSlider
 import app.tune.ui.theme.TuneTheme
-import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -196,34 +197,38 @@ private fun LightSystemBarIcons() {
 /** Huge, heavily blurred cover behind everything: the player takes the song's colors. */
 @Composable
 private fun BlurredArtwork(song: NowPlaying, modifier: Modifier) {
+    val blurred by rememberBlurredArtwork(song.artworkPath)
     Box(
         modifier
             .fillMaxSize()
             .background(Color(0xFF1C1C1E))
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.6f
-                    scaleY = 1.6f
-                }
-                .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(90.dp) else Modifier)
-                .background(placeholderBrush(song.title))
-        ) {
-            if (song.artworkPath != null) {
-                AsyncImage(
-                    song.artworkPath,
+        Crossfade(blurred, animationSpec = tween(400), label = "backdrop") { image ->
+            if (image != null) {
+                Image(
+                    image,
                     null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.3f
+                            scaleY = 1.3f
+                        }
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(placeholderBrush(song.title))
                 )
             }
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.32f else 0.6f))
+                .background(Color.Black.copy(alpha = 0.32f))
         )
     }
 }
