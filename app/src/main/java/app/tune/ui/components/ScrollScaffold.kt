@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -58,6 +57,11 @@ fun ScrollScaffold(
         derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 60 }
     }
     val titleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, tween(180), label = "title")
+    // Like iOS, the edge effect only shows once content actually slides under the top bar.
+    val scrolled by remember {
+        derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 4 }
+    }
+    val edgeAlpha by animateFloatAsState(if (scrolled) 1f else 0f, tween(260), label = "edge")
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Toolbar glass samples only the list, never itself.
     val listBackdrop = rememberLayerBackdrop()
@@ -76,16 +80,16 @@ fun ScrollScaffold(
             content = content
         )
 
+        ScrollEdgeEffect(
+            backdrop = listBackdrop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = edgeAlpha }
+        )
+
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to colors.background,
-                        0.6f to colors.background.copy(alpha = 0.85f),
-                        1f to colors.background.copy(alpha = 0f)
-                    )
-                )
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .height(56.dp)
         ) {
