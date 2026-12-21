@@ -21,6 +21,9 @@ interface TuneDao {
     @Query("SELECT * FROM songs ORDER BY added_at DESC")
     fun observeSongs(): Flow<List<Song>>
 
+    @Query("SELECT * FROM songs ORDER BY added_at DESC")
+    suspend fun allSongs(): List<Song>
+
     @Query("SELECT * FROM songs WHERE source_id = :sourceId LIMIT 1")
     suspend fun findBySource(sourceId: String): Song?
 

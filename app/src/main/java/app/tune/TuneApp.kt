@@ -6,6 +6,7 @@ import app.tune.convert.ConversionNotifications
 import app.tune.convert.Converter
 import app.tune.data.TuneDatabase
 import app.tune.player.PlayerController
+import app.tune.recommend.Recommender
 import app.tune.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ class TuneApp : Application() {
     val conversionNotifications by lazy { ConversionNotifications(this) }
     val player by lazy { PlayerController(this, appScope) }
     val sound by lazy { SoundSettings(this) }
+    val recommender by lazy { Recommender(this, database.dao(), converter, appScope) }
     val updater by lazy { Updater(this, appScope) }
 
     override fun onCreate() {

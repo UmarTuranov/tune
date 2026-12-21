@@ -178,7 +178,7 @@ class Converter(
         updateTask(task.id) { copy(stage = ConversionStage.Done(songId, alreadyExisted = false)) }
     }
 
-    private suspend fun ensureEngine() = engineMutex.withLock {
+    suspend fun ensureEngine() = engineMutex.withLock {
         if (engineReady) return@withLock
         withContext(Dispatchers.IO) {
             YoutubeDL.getInstance().init(context)

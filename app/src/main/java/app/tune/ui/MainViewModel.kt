@@ -29,6 +29,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val converter = app.converter
     val player = app.player
     val sound = app.sound
+    val recommender = app.recommender
     val updater = app.updater
 
     /**--------------------------------------------------------------------------------------------
