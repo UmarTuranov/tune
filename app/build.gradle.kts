@@ -96,6 +96,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.palette)
+    implementation(libs.work.runtime)
 
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)

@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -107,6 +108,7 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onToggleFavorite: () -> Unit,
     onMore: () -> Unit,
+    onSound: () -> Unit,
     artBackdrop: LayerBackdrop = rememberLayerBackdrop()
 ) {
     val song = state.nowPlaying ?: return
@@ -166,7 +168,7 @@ fun NowPlayingScreen(
             Spacer(Modifier.weight(0.4f))
             TransportControls(state.isPlaying, artBackdrop, onPrevious, onTogglePlay, onNext)
             Spacer(Modifier.weight(0.5f))
-            ModeRow(state, artBackdrop, onToggleShuffle, onCycleRepeat)
+            ModeRow(state, artBackdrop, onToggleShuffle, onSound, onCycleRepeat)
             Spacer(Modifier.height(18.dp))
         }
     }
@@ -380,9 +382,16 @@ private fun TransportIcon(icon: ImageVector, description: String, onClick: () ->
 }
 
 @Composable
-private fun ModeRow(state: PlayerState, backdrop: Backdrop, onToggleShuffle: () -> Unit, onCycleRepeat: () -> Unit) {
+private fun ModeRow(
+    state: PlayerState,
+    backdrop: Backdrop,
+    onToggleShuffle: () -> Unit,
+    onSound: () -> Unit,
+    onCycleRepeat: () -> Unit
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         ModeButton(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, backdrop, onToggleShuffle)
+        ModeButton(Icons.Rounded.GraphicEq, "Звук", active = false, backdrop, onSound)
         ModeButton(
             if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             "Повтор",

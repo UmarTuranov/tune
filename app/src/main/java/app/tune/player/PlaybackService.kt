@@ -1,31 +1,45 @@
 package app.tune.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.tune.MainActivity
+import app.tune.TuneApp
+import app.tune.audio.EqualizerProcessor
+import app.tune.audio.EqualizerState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 
 /** Keeps music playing in the background and shows the system media notification. */
 class PlaybackService : MediaSessionService() {
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var session: MediaSession? = null
+    private var crossfader: Crossfader? = null
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+        val sound = (application as TuneApp).sound
+        val player = buildPlayer(sound.equalizer, isMain = true)
+        crossfader = Crossfader(
+            main = player,
+            createTail = { buildPlayer(sound.equalizer, isMain = false) },
+            fadeMs = { sound.crossfadeSeconds.value * 1_000L },
+            scope = scope
+        ).also { it.start() }
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -38,6 +52,19 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
+    /** Only the main player owns audio focus; the crossfade tail would otherwise pause it. */
+    private fun buildPlayer(equalizer: StateFlow<EqualizerState>, isMain: Boolean): ExoPlayer =
+        ExoPlayer.Builder(this, EqualizerRenderersFactory(this, equalizer))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                isMain
+            )
+            .setHandleAudioBecomingNoisy(isMain)
+            .build()
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -48,6 +75,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        crossfader?.release()
+        crossfader = null
+        scope.cancel()
         session?.run {
             player.release()
             release()
@@ -55,4 +85,23 @@ class PlaybackService : MediaSessionService() {
         session = null
         super.onDestroy()
     }
+}
+
+/** Puts [EqualizerProcessor] into the audio sink; each player needs its own instance. */
+@OptIn(UnstableApi::class)
+private class EqualizerRenderersFactory(
+    context: Context,
+    private val equalizer: StateFlow<EqualizerState>
+) : DefaultRenderersFactory(context) {
+
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean
+    ): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+            .setAudioProcessors(arrayOf(EqualizerProcessor(equalizer)))
+            .build()
 }

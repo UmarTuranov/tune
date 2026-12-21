@@ -62,6 +62,7 @@ import app.tune.ui.glass.LocalBackdropPreBlurred
 import app.tune.ui.glass.glass
 import app.tune.ui.player.MiniPlayer
 import app.tune.ui.player.NowPlayingScreen
+import app.tune.ui.player.SoundContent
 import app.tune.ui.screens.ConvertScreen
 import app.tune.ui.screens.FAVORITES_ID
 import app.tune.ui.screens.LibraryScreen
@@ -261,6 +262,7 @@ fun TuneRoot(vm: MainViewModel) {
                     onCycleRepeat = vm.player::cycleRepeat,
                     onToggleFavorite = { current?.let(vm::toggleFavorite) },
                     onMore = { current?.let { showSongActions(it, null) } },
+                    onSound = { overlay = Overlay.Sound },
                     artBackdrop = playerBackdrop
                 )
             }
@@ -448,6 +450,7 @@ private fun Overlays(
                 },
                 onCancel = dismiss
             )
+            Overlay.Sound -> SoundContent(vm.sound, backdrop)
             is Overlay.AddSongs -> AddSongsContent(songs, sheet.existing) { ids ->
                 if (ids.isNotEmpty()) {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)

@@ -71,6 +71,7 @@ sealed interface Overlay {
     data class EditSong(val song: Song) : Overlay
     data class ConfirmDeleteSong(val song: Song) : Overlay
     data class AddSongs(val playlistId: Long, val existing: Set<Long>) : Overlay
+    data object Sound : Overlay
 }
 
 /**------------------------------------------------------------------------------------------------

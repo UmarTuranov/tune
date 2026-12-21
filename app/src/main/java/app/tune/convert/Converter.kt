@@ -7,20 +7,21 @@ import app.tune.data.TuneDao
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**------------------------------------------------------------------------------------------------
  * Models
@@ -58,7 +59,10 @@ data class ConversionTask(
  * Converter
  *-----------------------------------------------------------------------------------------------*/
 
-/** Turns a video link into a song in the library: yt-dlp downloads the audio, FFmpeg converts it. */
+/**
+ * Turns a video link into a song in the library: yt-dlp downloads the audio, FFmpeg converts it.
+ * Each conversion runs in a [ConversionWorker]; this class keeps the tasks the UI shows.
+ */
 class Converter(
     private val context: Context,
     private val dao: TuneDao,
@@ -68,7 +72,6 @@ class Converter(
     private val musicDir = File(context.filesDir, "music").apply { mkdirs() }
     private val engineMutex = Mutex()
     private var engineReady = false
-    private val jobs = ConcurrentHashMap<String, Job>()
 
     private val _tasks = MutableStateFlow<List<ConversionTask>>(emptyList())
     val tasks: StateFlow<List<ConversionTask>> = _tasks.asStateFlow()
@@ -81,17 +84,37 @@ class Converter(
     fun convert(url: String, format: AudioFormat) {
         val task = ConversionTask(id = UUID.randomUUID().toString(), url = url, format = format)
         _tasks.update { listOf(task) + it }
-        jobs[task.id] = scope.launch(Dispatchers.IO) {
-            runCatching { run(task) }
-                .onFailure { error -> updateTask(task.id) { copy(stage = ConversionStage.Failed(error.readableMessage())) } }
-            jobs.remove(task.id)
-        }
+        ConversionWorker.enqueue(context, task)
     }
 
     fun cancel(taskId: String) {
+        ConversionWorker.cancel(context, taskId)
         YoutubeDL.getInstance().destroyProcessById(taskId)
-        jobs.remove(taskId)?.cancel()
         dismiss(taskId)
+    }
+
+    /**
+     * Called by [ConversionWorker]; returns the finished task, or null if the user dismissed it.
+     * yt-dlp blocks its thread, so on cancellation its process is killed rather than waited for.
+     */
+    suspend fun perform(taskId: String, url: String, format: AudioFormat): ConversionTask? {
+        // After the system killed the app, WorkManager restarts the work with an empty task list.
+        if (_tasks.value.none { it.id == taskId }) {
+            _tasks.update { listOf(ConversionTask(id = taskId, url = url, format = format)) + it }
+        }
+        supervisorScope {
+            val work = async(Dispatchers.IO) { run(ConversionTask(id = taskId, url = url, format = format)) }
+            try {
+                work.await()
+            } catch (cancelled: CancellationException) {
+                YoutubeDL.getInstance().destroyProcessById(taskId)
+                dismiss(taskId)
+                throw cancelled
+            } catch (error: Exception) {
+                updateTask(taskId) { copy(stage = ConversionStage.Failed(error.readableMessage())) }
+            }
+        }
+        return _tasks.value.firstOrNull { it.id == taskId }
     }
 
     fun dismiss(taskId: String) {
