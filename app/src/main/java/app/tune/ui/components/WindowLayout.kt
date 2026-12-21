@@ -5,11 +5,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Lists never stretch past this; wider screens centre them, like iPad apps do. */
+/** Lists never stretch past this; wider screens centre them. */
 val ContentMaxWidth: Dp = 1000.dp
 
-/** Width the side rail and its margins take on wide screens. */
-val SideRailSpace: Dp = 112.dp
+/** Width the floating side rail and its margins take on wide screens. */
+val SideRailSpace: Dp = NavRailWidth + 32.dp
 
 /** The player card beside the content, and the space it takes with its margin. */
 val SidePlayerWidth: Dp = 380.dp
@@ -25,7 +25,7 @@ data class WindowLayout(
     val isLandscape: Boolean,
     /** Room for the player card beside the content instead of a mini player. */
     val hasSidePlayer: Boolean,
-    /** Space the floating chrome takes at the bottom of every tab. */
+    /** Space the bottom chrome (bar and mini player) takes at the end of every list. */
     val bottomChrome: Dp,
     val playlistColumns: Int
 ) {
@@ -34,7 +34,7 @@ data class WindowLayout(
             isWide = false,
             isLandscape = false,
             hasSidePlayer = false,
-            bottomChrome = 150.dp,
+            bottomChrome = 176.dp,
             playlistColumns = 2
         )
 

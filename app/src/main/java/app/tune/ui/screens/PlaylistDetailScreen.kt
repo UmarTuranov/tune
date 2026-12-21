@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.tune.data.Song
 import app.tune.player.PlayerState
+import app.tune.ui.components.CircleButton
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
 import app.tune.ui.components.ScrollScaffold
@@ -36,7 +37,6 @@ import app.tune.ui.components.SongRow
 import app.tune.ui.components.pressable
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.totalTimeLabel
-import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.theme.TuneTheme
 import com.kyant.shapes.RoundedRectangle
 
@@ -56,17 +56,18 @@ fun PlaylistDetailScreen(
     val colors = TuneTheme.colors
     ScrollScaffold(
         title = name,
-        leading = { listBackdrop ->
-            LiquidIconButton(onClick = onBack, backdrop = listBackdrop, contentDescription = "Назад") {
-                Icon(Icons.Rounded.ArrowBackIosNew, null, tint = colors.label, size = 20.dp)
+        titleOnScroll = true,
+        leading = {
+            CircleButton(onClick = onBack, contentDescription = "Назад") {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = colors.label, size = 22.dp)
             }
         },
-        actions = { listBackdrop ->
+        actions = {
             if (!isFavorites) {
-                LiquidIconButton(onClick = onAddSongs, backdrop = listBackdrop, contentDescription = "Добавить песни") {
+                CircleButton(onClick = onAddSongs, contentDescription = "Добавить песни") {
                     Icon(Icons.Rounded.Add, null, tint = colors.label)
                 }
-                LiquidIconButton(onClick = onMore, backdrop = listBackdrop, contentDescription = "Ещё") {
+                CircleButton(onClick = onMore, contentDescription = "Ещё") {
                     Icon(Icons.Rounded.MoreHoriz, null, tint = colors.label)
                 }
             }

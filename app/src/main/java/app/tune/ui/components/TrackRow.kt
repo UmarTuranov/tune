@@ -123,7 +123,7 @@ fun TrackRow(
             Modifier
                 .size(CoverSize)
                 .clip(RoundedRectangle(8.dp))
-                .background(placeholderBrush(item.title)),
+                .background(placeholderColor(item.title)),
             contentAlignment = Alignment.Center
         ) {
             AsyncImage(

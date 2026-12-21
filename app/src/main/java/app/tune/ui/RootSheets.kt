@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -202,17 +201,21 @@ fun AddSongsContent(songs: List<Song>, existing: Set<Long>, onDone: (List<Long>)
     }
 }
 
-/** Small glass toast that confirms an action. */
+/** Small dark pill that confirms an action, like an Android snackbar. */
 @Composable
 fun ToastContent(text: String) {
     val colors = TuneTheme.colors
     Row(
-        Modifier.padding(start = 12.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+        Modifier
+            .padding(horizontal = 16.dp)
+            .clip(Capsule())
+            .background(colors.accent)
+            .padding(start = 12.dp, end = 18.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.CheckCircle, null, tint = colors.green, size = 22.dp)
+        Icon(Icons.Rounded.CheckCircle, null, tint = colors.green, size = 20.dp)
         Spacer(Modifier.width(8.dp))
-        BasicText(text, style = TuneTheme.type.subheadline.copy(color = colors.label, fontWeight = FontWeight.Medium))
+        BasicText(text, style = TuneTheme.type.subheadline.copy(color = colors.onAccent, fontWeight = FontWeight.Medium))
     }
 }
 

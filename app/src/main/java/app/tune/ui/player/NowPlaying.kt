@@ -62,7 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +80,7 @@ import androidx.media3.common.Player
 import app.tune.player.NowPlaying
 import app.tune.player.PlayerState
 import app.tune.ui.components.Artwork
+import app.tune.ui.components.CircleButton
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Grabber
 import app.tune.ui.components.Icon
@@ -84,21 +88,16 @@ import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.ProgressRing
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.TrackStatus
+import app.tune.ui.components.TuneSlider
 import app.tune.ui.components.formatDuration
 import app.tune.ui.components.pressable
-import app.tune.ui.glass.LiquidIconButton
-import app.tune.ui.glass.LiquidSlider
 import app.tune.ui.theme.TuneTheme
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
 private val OnArt = Color.White
 private val OnArtSecondary = Color.White.copy(alpha = 0.62f)
-private val GlassOnArt = Color.White.copy(alpha = 0.1f)
+private val FillOnArt = Color.White.copy(alpha = 0.14f)
 
 /**------------------------------------------------------------------------------------------------
  * Full-screen player
@@ -119,8 +118,7 @@ fun NowPlayingScreen(
     onMore: () -> Unit,
     onSound: () -> Unit,
     previewStatus: TrackStatus? = null,
-    onAddPreview: () -> Unit = {},
-    artBackdrop: LayerBackdrop = rememberLayerBackdrop()
+    onAddPreview: () -> Unit = {}
 ) {
     val song = state.nowPlaying ?: return
     val scope = rememberCoroutineScope()
@@ -158,22 +156,22 @@ fun NowPlayingScreen(
             )
     ) {
         val artColors by rememberArtworkColors(song.artworkPath, song.title)
-        ArtworkBackground(artColors, state.isPlaying, Modifier.layerBackdrop(artBackdrop))
+        ArtworkBackground(artColors)
 
         val titleRow = @Composable {
-            TitleRow(song, artBackdrop) {
+            TitleRow(song) {
                 if (previewStatus != null) {
-                    AddPreviewButton(previewStatus, artBackdrop, onAddPreview)
+                    AddPreviewButton(previewStatus, onAddPreview)
                 } else {
-                    SongButtons(isFavorite, artBackdrop, onToggleFavorite, onMore)
+                    SongButtons(isFavorite, onToggleFavorite, onMore)
                 }
             }
         }
-        val seekBar = @Composable { SeekBar(state, artBackdrop, onSeek) }
+        val seekBar = @Composable { SeekBar(state, onSeek) }
         val transport = @Composable {
-            TransportControls(state.isPlaying, artBackdrop, onPrevious, onTogglePlay, onNext)
+            TransportControls(state.isPlaying, onPrevious, onTogglePlay, onNext)
         }
-        val modeRow = @Composable { ModeRow(state, artBackdrop, onToggleShuffle, onSound, onCycleRepeat) }
+        val modeRow = @Composable { ModeRow(state, onToggleShuffle, onSound, onCycleRepeat) }
 
         Column(
             Modifier
@@ -272,11 +270,10 @@ fun NowPlayingPanel(
         }
         return
     }
-    val artBackdrop = rememberLayerBackdrop()
     val artColors by rememberArtworkColors(song.artworkPath, song.title)
 
     Box(modifier.clip(RoundedRectangle(34.dp))) {
-        ArtworkBackground(artColors, state.isPlaying, Modifier.layerBackdrop(artBackdrop))
+        ArtworkBackground(artColors)
         Column(
             Modifier
                 .fillMaxSize()
@@ -291,19 +288,19 @@ fun NowPlayingPanel(
                     .pressable(onClick = onExpand, pressedScale = 0.97f)
             )
             Spacer(Modifier.height(20.dp))
-            TitleRow(song, artBackdrop) {
+            TitleRow(song) {
                 if (previewStatus != null) {
-                    AddPreviewButton(previewStatus, artBackdrop, onAddPreview)
+                    AddPreviewButton(previewStatus, onAddPreview)
                 } else {
-                    SongButtons(isFavorite, artBackdrop, onToggleFavorite, onMore)
+                    SongButtons(isFavorite, onToggleFavorite, onMore)
                 }
             }
             Spacer(Modifier.height(16.dp))
-            SeekBar(state, artBackdrop, onSeek)
+            SeekBar(state, onSeek)
             Spacer(Modifier.height(12.dp))
-            TransportControls(state.isPlaying, artBackdrop, onPrevious, onTogglePlay, onNext)
+            TransportControls(state.isPlaying, onPrevious, onTogglePlay, onNext)
             Spacer(Modifier.height(12.dp))
-            ModeRow(state, artBackdrop, onToggleShuffle, onSound, onCycleRepeat)
+            ModeRow(state, onToggleShuffle, onSound, onCycleRepeat)
         }
     }
 }
@@ -367,7 +364,7 @@ private fun BreathingArtwork(
 }
 
 @Composable
-private fun TitleRow(song: NowPlaying, backdrop: Backdrop, actions: @Composable () -> Unit) {
+private fun TitleRow(song: NowPlaying, actions: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             BasicText(
@@ -384,19 +381,17 @@ private fun TitleRow(song: NowPlaying, backdrop: Backdrop, actions: @Composable 
 }
 
 @Composable
-private fun SongButtons(isFavorite: Boolean, backdrop: Backdrop, onToggleFavorite: () -> Unit, onMore: () -> Unit) {
+private fun SongButtons(isFavorite: Boolean, onToggleFavorite: () -> Unit, onMore: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        LiquidIconButton(
+        CircleButton(
             onClick = {
                 haptic.performHapticFeedback(if (isFavorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 onToggleFavorite()
             },
-            backdrop = backdrop,
             contentDescription = if (isFavorite) "Убрать из избранного" else "В избранное",
             size = 40.dp,
-            surfaceColor = GlassOnArt,
-            refractive = false
+            container = FillOnArt
         ) {
             AnimatedContent(
                 targetState = isFavorite,
@@ -414,13 +409,11 @@ private fun SongButtons(isFavorite: Boolean, backdrop: Backdrop, onToggleFavorit
             }
         }
         Spacer(Modifier.width(10.dp))
-        LiquidIconButton(
+        CircleButton(
             onClick = onMore,
-            backdrop = backdrop,
             contentDescription = "Ещё",
             size = 40.dp,
-            surfaceColor = GlassOnArt,
-            refractive = false
+            container = FillOnArt
         ) {
             Icon(Icons.Rounded.MoreHoriz, null, tint = OnArt, size = 22.dp)
         }
@@ -429,21 +422,19 @@ private fun SongButtons(isFavorite: Boolean, backdrop: Backdrop, onToggleFavorit
 
 /** A streamed song is not in the library yet: plus, then a ring while it saves, then a check. */
 @Composable
-private fun AddPreviewButton(status: TrackStatus, backdrop: Backdrop, onAdd: () -> Unit) {
+private fun AddPreviewButton(status: TrackStatus, onAdd: () -> Unit) {
     val haptic = LocalHapticFeedback.current
     val addable = status == TrackStatus.New || status == TrackStatus.Failed
-    LiquidIconButton(
+    CircleButton(
         onClick = {
             if (addable) {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 onAdd()
             }
         },
-        backdrop = backdrop,
         contentDescription = if (status == TrackStatus.Saved) "В медиатеке" else "Добавить в медиатеку",
         size = 40.dp,
-        surfaceColor = GlassOnArt,
-        refractive = false
+        container = FillOnArt
     ) {
         AnimatedContent(
             targetState = status,
@@ -468,25 +459,23 @@ private fun AddPreviewButton(status: TrackStatus, backdrop: Backdrop, onAdd: () 
     }
 }
 
-/** Liquid glass slider; while dragging it shows the target time and seeks on release. */
+/** While dragging it shows the target time and seeks on release. */
 @Composable
-private fun SeekBar(state: PlayerState, backdrop: Backdrop, onSeek: (Long) -> Unit) {
+private fun SeekBar(state: PlayerState, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
     val duration = state.durationMs.coerceAtLeast(1)
     val position = if (dragging) (dragValue * duration).toLong() else state.positionMs
 
     Column(Modifier.fillMaxWidth()) {
-        LiquidSlider(
+        TuneSlider(
             value = { if (dragging) dragValue else state.positionMs.toFloat() / duration },
             onValueChange = { value ->
                 dragValue = value
                 if (!dragging) onSeek((value * duration).toLong())
             },
             valueRange = 0f..1f,
-            visibilityThreshold = 0.001f,
-            backdrop = backdrop,
-            accentColor = OnArt,
+            activeColor = OnArt,
             trackColor = Color.White.copy(alpha = 0.25f),
             onDragStateChange = { isDragging ->
                 // A touch also starts a "drag", so begin from the current spot, not a stale one.
@@ -510,7 +499,6 @@ private fun SeekBar(state: PlayerState, backdrop: Backdrop, onSeek: (Long) -> Un
 @Composable
 private fun TransportControls(
     isPlaying: Boolean,
-    backdrop: Backdrop,
     onPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit
@@ -525,13 +513,11 @@ private fun TransportControls(
             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
             onPrevious()
         }
-        LiquidIconButton(
+        CircleButton(
             onClick = onTogglePlay,
-            backdrop = backdrop,
             contentDescription = if (isPlaying) "Пауза" else "Играть",
-            size = 84.dp,
-            surfaceColor = GlassOnArt,
-            refractive = false
+            size = 80.dp,
+            container = OnArt
         ) {
             AnimatedContent(
                 targetState = isPlaying,
@@ -541,7 +527,7 @@ private fun TransportControls(
                 },
                 label = "play"
             ) { playing ->
-                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = OnArt, size = 48.dp)
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.Black, size = 44.dp)
             }
         }
         TransportIcon(Icons.Rounded.SkipNext, "Следующая") {
@@ -566,19 +552,17 @@ private fun TransportIcon(icon: ImageVector, description: String, onClick: () ->
 @Composable
 private fun ModeRow(
     state: PlayerState,
-    backdrop: Backdrop,
     onToggleShuffle: () -> Unit,
     onSound: () -> Unit,
     onCycleRepeat: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        ModeButton(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, backdrop, onToggleShuffle)
-        ModeButton(Icons.Rounded.GraphicEq, "Звук", active = false, backdrop, onSound)
+        ModeButton(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, onToggleShuffle)
+        ModeButton(Icons.Rounded.GraphicEq, "Звук", active = false, onSound)
         ModeButton(
             if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             "Повтор",
             state.repeatMode != Player.REPEAT_MODE_OFF,
-            backdrop,
             onCycleRepeat
         )
     }
@@ -589,17 +573,13 @@ private fun ModeButton(
     icon: ImageVector,
     description: String,
     active: Boolean,
-    backdrop: Backdrop,
     onClick: () -> Unit
 ) {
-    LiquidIconButton(
+    CircleButton(
         onClick = onClick,
-        backdrop = backdrop,
         contentDescription = description,
         size = 44.dp,
-        tint = if (active) Color.White.copy(alpha = 0.9f) else Color.Unspecified,
-        surfaceColor = GlassOnArt,
-        refractive = false
+        container = if (active) Color.White.copy(alpha = 0.9f) else FillOnArt
     ) {
         Icon(icon, null, tint = if (active) Color.Black else OnArtSecondary, size = 22.dp)
     }
@@ -609,6 +589,10 @@ private fun ModeButton(
  * Mini player
  *-----------------------------------------------------------------------------------------------*/
 
+/**
+ * Floating card with the current song. A tap or a swipe up opens the player;
+ * the card follows the finger with resistance and springs back if let go early.
+ */
 @Composable
 fun MiniPlayer(
     state: PlayerState,
@@ -619,20 +603,55 @@ fun MiniPlayer(
 ) {
     val song = state.nowPlaying ?: return
     val colors = TuneTheme.colors
+    val scope = rememberCoroutineScope()
+    val lift = remember { Animatable(0f) }
+    val expandDistance = with(LocalDensity.current) { 32.dp.toPx() }
+    val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
+    val shape = RoundedRectangle(20.dp)
+
     Row(
         modifier
             .fillMaxWidth()
-            .height(60.dp)
+            .graphicsLayer { translationY = lift.value }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta ->
+                    // Upwards only, and heavier the further it goes.
+                    scope.launch { lift.snapTo((lift.value + delta * 0.5f).coerceIn(-expandDistance * 1.5f, 0f)) }
+                },
+                onDragStopped = { velocity ->
+                    if (lift.value < -expandDistance || velocity < -1500f) onExpand()
+                    lift.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+                }
+            )
             .pressable(onClick = onExpand, pressedScale = 0.97f)
+            .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.25f))
+            .clip(shape)
+            .background(colors.card)
+            .drawWithContent {
+                drawContent()
+                val line = 2.dp.toPx()
+                drawRect(colors.separator, Offset(0f, size.height - line), Size(size.width, line))
+                drawRect(colors.label, Offset(0f, size.height - line), Size(size.width * progress, line))
+            }
+            .height(64.dp)
             .padding(start = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AnimatedContent(targetState = song, contentKey = { it.mediaId }, label = "mini-art") { current ->
-            Artwork(current.artworkPath, current.title, size = 42.dp, corner = 10.dp)
+        AnimatedContent(
+            targetState = song,
+            contentKey = { it.mediaId },
+            transitionSpec = {
+                (scaleIn(spring(0.6f, Spring.StiffnessMediumLow), initialScale = 0.7f) + fadeIn()) togetherWith
+                    (scaleOut(targetScale = 0.7f) + fadeOut())
+            },
+            label = "mini-art"
+        ) { current ->
+            Artwork(current.artworkPath, current.title, size = 44.dp, corner = 12.dp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            SingleLine(song.title, TuneTheme.type.subheadline.copy(color = colors.label, fontWeight = FontWeight.Medium))
+            SingleLine(song.title, TuneTheme.type.subheadline.copy(color = colors.label, fontWeight = FontWeight.SemiBold))
             SingleLine(song.artist, TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
         }
         MiniIcon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Пауза" else "Играть", onTogglePlay)

@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -63,29 +62,24 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mixes
-import app.tune.ui.components.GlassInputDialog
-import app.tune.ui.components.GlassSheet
-import app.tune.ui.components.Icon
+import app.tune.ui.components.BottomNavBar
+import app.tune.ui.components.BottomSheet
+import app.tune.ui.components.InputDialog
 import app.tune.ui.components.LocalWindowLayout
+import app.tune.ui.components.NavItem
 import app.tune.ui.components.SidePlayerSpace
 import app.tune.ui.components.SidePlayerWidth
+import app.tune.ui.components.SideRail
 import app.tune.ui.components.SideRailSpace
 import app.tune.ui.components.WindowLayout
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.trackPlayback
 import app.tune.ui.components.trackStatus
-import app.tune.ui.glass.LiquidBottomTab
-import app.tune.ui.glass.LiquidBottomTabs
-import app.tune.ui.glass.LiquidSideRail
-import app.tune.ui.glass.RailItem
-import app.tune.ui.glass.LocalBackdropPreBlurred
-import app.tune.ui.glass.glass
 import app.tune.ui.player.MiniPlayer
 import app.tune.ui.player.NowPlayingPanel
 import app.tune.ui.player.NowPlayingScreen
@@ -99,9 +93,6 @@ import app.tune.ui.screens.SearchScreen
 import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
 import app.tune.youtube.YouTubeTrack
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 
 private const val TAB_LIBRARY = 0
@@ -110,10 +101,10 @@ private const val TAB_PLAYLISTS = 2
 private const val TAB_SEARCH = 3
 
 private val Tabs = listOf(
-    RailItem("Медиатека", Icons.Rounded.LibraryMusic),
-    RailItem("Для тебя", Icons.Rounded.AutoAwesome),
-    RailItem("Плейлисты", Icons.AutoMirrored.Rounded.QueueMusic),
-    RailItem("Поиск", Icons.Rounded.Search)
+    NavItem("Медиатека", Icons.Rounded.LibraryMusic),
+    NavItem("Для тебя", Icons.Rounded.AutoAwesome),
+    NavItem("Плейлисты", Icons.AutoMirrored.Rounded.QueueMusic),
+    NavItem("Поиск", Icons.Rounded.Search)
 )
 
 @Composable
@@ -180,8 +171,6 @@ private fun TuneContent(vm: MainViewModel) {
     }
     BackHandler(enabled = openPlaylistId != null && !playerExpanded) { openPlaylistId = null }
 
-    // The tab bar watches this lambda with snapshotFlow, so it must read the state, not a copy.
-    val selectedTab = remember { { tab } }
     val play: (List<Song>, Int, Boolean) -> Unit = { queue, index, shuffle ->
         if (queue.isNotEmpty()) vm.player.play(queue, index, shuffle)
     }
@@ -198,13 +187,6 @@ private fun TuneContent(vm: MainViewModel) {
     }
     val showSongActions: (Song, Long?) -> Unit = { song, playlistId -> overlay = Overlay.SongActions(song, playlistId) }
 
-    // contentBackdrop: what the tab bar and mini player refract.
-    // sceneBackdrop: everything incl. the player, for sheets and toasts on top.
-    // playerBackdrop: only the player's blurred cover; over the player, sheets sample it
-    // instead of the whole scene, so its glass buttons are not re-rendered every frame.
-    val contentBackdrop = rememberLayerBackdrop()
-    val sceneBackdrop = rememberLayerBackdrop()
-    val playerBackdrop = rememberLayerBackdrop()
     val layout = LocalWindowLayout.current
     val isWide = layout.isWide
     // Content clears the side rail, the side player, and the camera cutout of a phone lying sideways.
@@ -215,19 +197,12 @@ private fun TuneContent(vm: MainViewModel) {
         end = cutout.calculateEndPadding(direction) + if (layout.hasSidePlayer) SidePlayerSpace else 0.dp
     )
     val currentSong = songs.firstOrNull { it.id == player.nowPlaying?.songId }
-    val overPlayer = playerExpanded && player.nowPlaying != null
-    val overlayBackdrop = if (overPlayer) playerBackdrop else sceneBackdrop
 
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .layerBackdrop(sceneBackdrop)
-        ) {
+        Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(contentBackdrop)
                     .background(colors.background)
                     .then(if (isWide) Modifier.padding(railInset) else Modifier)
             ) {
@@ -348,7 +323,6 @@ private fun TuneContent(vm: MainViewModel) {
                     selectedTab = tab,
                     player = player,
                     showMiniPlayer = !layout.hasSidePlayer,
-                    backdrop = contentBackdrop,
                     onTabSelected = onTabSelected,
                     onExpandPlayer = { playerExpanded = true },
                     onTogglePlay = vm.player::togglePlay,
@@ -380,9 +354,8 @@ private fun TuneContent(vm: MainViewModel) {
                 }
             } else {
                 BottomChrome(
-                    selectedTab = selectedTab,
+                    selectedTab = tab,
                     player = player,
-                    backdrop = contentBackdrop,
                     onTabSelected = onTabSelected,
                     onExpandPlayer = { playerExpanded = true },
                     onTogglePlay = vm.player::togglePlay,
@@ -410,106 +383,91 @@ private fun TuneContent(vm: MainViewModel) {
                     onMore = { currentSong?.let { showSongActions(it, null) } },
                     onSound = { overlay = Overlay.Sound },
                     previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
-                    onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } },
-                    artBackdrop = playerBackdrop
+                    onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } }
                 )
             }
         }
 
-        CompositionLocalProvider(LocalBackdropPreBlurred provides overPlayer) {
-            Overlays(
-                overlay = overlay,
-                songs = songs,
-                playlists = playlists,
-                vm = vm,
-                backdrop = overlayBackdrop,
-                onChange = { overlay = it },
-                onToast = { toast = it },
-                onPlaylistDeleted = { openPlaylistId = null }
+        Overlays(
+            overlay = overlay,
+            songs = songs,
+            playlists = playlists,
+            vm = vm,
+            onChange = { overlay = it },
+            onToast = { toast = it },
+            onPlaylistDeleted = { openPlaylistId = null }
+        )
+
+        BottomSheet(visible = update !is UpdateState.Idle, onDismiss = vm.updater::later) {
+            UpdateContent(
+                state = update,
+                onUpdate = vm.updater::download,
+                onInstall = vm.updater::install,
+                onLater = vm.updater::later,
+                onSkip = vm.updater::skip
             )
+        }
 
-            GlassSheet(visible = update !is UpdateState.Idle, backdrop = overlayBackdrop, onDismiss = vm.updater::later) {
-                UpdateContent(
-                    state = update,
-                    onUpdate = vm.updater::download,
-                    onInstall = vm.updater::install,
-                    onLater = vm.updater::later,
-                    onSkip = vm.updater::skip
-                )
-            }
-
-            AnimatedVisibility(
-                visible = toast != null,
-                enter = slideInVertically(spring(0.6f, Spring.StiffnessMedium)) { -it * 2 } + fadeIn(),
-                exit = slideOutVertically { -it * 2 } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 8.dp)
-            ) {
-                Box(Modifier.glass(overlayBackdrop, tint = colors.card.copy(alpha = 0.7f))) {
-                    ToastContent(toast.orEmpty())
-                }
-            }
+        AnimatedVisibility(
+            visible = toast != null,
+            enter = slideInVertically(spring(0.7f, Spring.StiffnessMedium)) { -it * 2 } + fadeIn(),
+            exit = slideOutVertically { -it * 2 } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 8.dp)
+        ) {
+            ToastContent(toast.orEmpty())
         }
     }
 }
 
 /**------------------------------------------------------------------------------------------------
- * Bottom chrome: mini player + liquid tab bar
+ * Bottom chrome: mini player + tab bar
  *-----------------------------------------------------------------------------------------------*/
 
 @Composable
 private fun BottomChrome(
-    selectedTab: () -> Int,
+    selectedTab: Int,
     player: PlayerState,
-    backdrop: Backdrop,
     onTabSelected: (Int) -> Unit,
     onExpandPlayer: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = TuneTheme.colors
-    Column(
-        modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-    ) {
-        AnimatedVisibility(
-            visible = player.nowPlaying != null,
-            enter = slideInVertically(spring(0.7f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
+    // Floating cards over the list, lifted off it by their shadows. The strip under them
+    // hides the list behind the system bar, so no stray line peeks out below the pill.
+    Box(modifier.fillMaxWidth()) {
+        Spacer(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(TuneTheme.colors.background)
+                .navigationBarsPadding()
+                .height(12.dp)
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column {
+            AnimatedVisibility(
+                visible = player.nowPlaying != null,
+                enter = slideInVertically(spring(0.85f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
                 MiniPlayer(
                     state = player,
-                    modifier = Modifier.glass(backdrop),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     onExpand = onExpandPlayer,
                     onTogglePlay = onTogglePlay,
                     onNext = onNext
                 )
-                Spacer(Modifier.height(10.dp))
             }
-        }
-        LiquidBottomTabs(
-            selectedTabIndex = selectedTab,
-            onTabSelected = onTabSelected,
-            backdrop = backdrop,
-            tabsCount = Tabs.size,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Tabs.forEachIndexed { index, item ->
-                LiquidBottomTab(onClick = { onTabSelected(index) }) {
-                    // Unselected tabs are grey; the glass layer repaints the selected one in the accent.
-                    Icon(item.icon, item.title, tint = colors.secondaryLabel, size = 26.dp)
-                    BasicText(
-                        item.title,
-                        style = TuneTheme.type.caption.copy(color = colors.secondaryLabel, fontSize = 10.sp)
-                    )
-                }
-            }
+            BottomNavBar(items = Tabs, selectedIndex = selectedTab, onSelect = onTabSelected)
         }
     }
 }
@@ -523,40 +481,37 @@ private fun WideChrome(
     selectedTab: Int,
     player: PlayerState,
     showMiniPlayer: Boolean,
-    backdrop: Backdrop,
     onTabSelected: (Int) -> Unit,
     onExpandPlayer: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit
 ) {
-    Box(
-        Modifier
-            .fillMaxSize()
-            // Not the keyboard: the rail stays put while typing a search.
-            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
-    ) {
-        LiquidSideRail(
+    Box(Modifier.fillMaxSize()) {
+        SideRail(
             items = Tabs,
             selectedIndex = selectedTab,
-            backdrop = backdrop,
             onSelect = onTabSelected,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 12.dp)
+                // Not the keyboard: the rail stays put while typing a search.
+                .windowInsetsPadding(
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
+                )
+                .padding(start = 16.dp)
         )
         AnimatedVisibility(
             visible = showMiniPlayer && player.nowPlaying != null,
-            enter = slideInVertically(spring(0.7f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
+            enter = slideInVertically(spring(0.8f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = SideRailSpace, end = 16.dp, bottom = 12.dp)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                .padding(start = SideRailSpace + 16.dp, end = 16.dp, bottom = 12.dp)
         ) {
             MiniPlayer(
                 state = player,
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .glass(backdrop),
+                modifier = Modifier.widthIn(max = 560.dp),
                 onExpand = onExpandPlayer,
                 onTogglePlay = onTogglePlay,
                 onNext = onNext
@@ -575,7 +530,6 @@ private fun Overlays(
     songs: List<Song>,
     playlists: List<PlaylistSummary>,
     vm: MainViewModel,
-    backdrop: Backdrop,
     onChange: (Overlay?) -> Unit,
     onToast: (String) -> Unit,
     onPlaylistDeleted: () -> Unit
@@ -588,7 +542,7 @@ private fun Overlays(
         overlay !is Overlay.RenamePlaylist && overlay !is Overlay.EditSong
     if (isSheet) lastSheet = overlay
 
-    GlassSheet(visible = isSheet, backdrop = backdrop, onDismiss = dismiss) {
+    BottomSheet(visible = isSheet, onDismiss = dismiss) {
         when (val sheet = lastSheet) {
             is Overlay.SongActions -> {
                 val song = songs.firstOrNull { it.id == sheet.song.id } ?: sheet.song
@@ -650,7 +604,7 @@ private fun Overlays(
                 },
                 onCancel = dismiss
             )
-            Overlay.Sound -> SoundContent(vm.sound, backdrop)
+            Overlay.Sound -> SoundContent(vm.sound)
             is Overlay.AddSongs -> AddSongsContent(songs, sheet.existing) { ids ->
                 if (ids.isNotEmpty()) {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -662,7 +616,7 @@ private fun Overlays(
         }
     }
 
-    InputDialogs(overlay, vm, backdrop, onChange, onToast)
+    InputDialogs(overlay, vm, onChange, onToast)
 }
 
 private data class DialogSpec(
@@ -679,7 +633,6 @@ private data class DialogSpec(
 private fun InputDialogs(
     overlay: Overlay?,
     vm: MainViewModel,
-    backdrop: Backdrop,
     onChange: (Overlay?) -> Unit,
     onToast: (String) -> Unit
 ) {
@@ -732,9 +685,8 @@ private fun InputDialogs(
     } ?: return
 
     key(lastDialog) {
-        GlassInputDialog(
+        InputDialog(
             visible = isDialog,
-            backdrop = backdrop,
             title = spec.title,
             message = spec.message,
             initialValue = spec.initialValue,

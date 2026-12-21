@@ -91,7 +91,6 @@ dependencies {
     implementation(libs.compose.material.icons)
     debugImplementation(libs.compose.ui.tooling)
 
-    implementation(libs.backdrop)
     implementation(libs.kyant.shapes)
 
     implementation(libs.media3.exoplayer)

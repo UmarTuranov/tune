@@ -1,21 +1,21 @@
 # Tune
 
 Музыка из YouTube в вашей медиатеке на Android. Слушайте сразу или сохраняйте
-песни с обложкой и играйте их без интернета. Интерфейс в стиле iOS 26 с настоящим
-Liquid Glass, написан на Kotlin и Jetpack Compose. Работает на телефонах,
+песни с обложкой и играйте их без интернета. Спокойный чёрно-белый интерфейс
+с плавающей навигацией, написан на Kotlin и Jetpack Compose. Работает на телефонах,
 планшетах и экранах автомобилей.
 
 ## Скачать
 
-Последняя версия: **[Tune 1.3.6](https://github.com/UmarTuranov/tune/releases/tag/v1.3.6)**
+Последняя версия: **[Tune 1.3.7](https://github.com/UmarTuranov/tune/releases/tag/v1.3.7)**
 
 | Файл | Для каких устройств |
 |---|---|
-| [tune-1.3.6-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.6/tune-1.3.6-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
-| [tune-1.3.6-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.6/tune-1.3.6-armeabi-v7a.apk) | старые 32-битные устройства |
+| [tune-1.3.7-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.7/tune-1.3.7-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
+| [tune-1.3.7-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.7/tune-1.3.7-armeabi-v7a.apk) | старые 32-битные устройства |
 
 Все версии лежат на странице [Releases](https://github.com/UmarTuranov/tune/releases).
-Нужен Android 8.0 или новее, а эффект стекла работает с Android 12.
+Нужен Android 8.0 или новее.
 Обновлять вручную не нужно: приложение само находит новую версию,
 скачивает её в фоне и предлагает установить.
 
@@ -61,11 +61,9 @@ Liquid Glass, написан на Kotlin и Jetpack Compose. Работает н
 
 ## Технологии
 
-Jetpack Compose · [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (backdrop) ·
+Jetpack Compose · [Kyant0/Shapes](https://github.com/Kyant0/Shapes) ·
 [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (yt-dlp и FFmpeg прямо на телефоне) ·
 Media3 · Room · WorkManager · Coil
-
-Стеклянные компоненты в `ui/glass` взяты из каталога AndroidLiquidGlass и доработаны (Apache-2.0).
 
 ## Сборка
 

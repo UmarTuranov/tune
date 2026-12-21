@@ -27,9 +27,9 @@ import androidx.compose.ui.unit.dp
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mix
+import app.tune.ui.components.CircleButton
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
-import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
@@ -37,7 +37,6 @@ import app.tune.ui.components.SearchField
 import app.tune.ui.components.SectionTitle
 import app.tune.ui.components.SongRow
 import app.tune.ui.components.pressable
-import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.theme.TuneTheme
 
 @Composable
@@ -58,13 +57,12 @@ fun LibraryScreen(
     val isWide = LocalWindowLayout.current.isWide
     ScrollScaffold(
         title = "Медиатека",
-        actions = { listBackdrop ->
-            LiquidIconButton(onClick = onAddClick, backdrop = listBackdrop, contentDescription = "Добавить музыку") {
-                Icon(Icons.Rounded.Add, null, tint = colors.accent)
+        actions = {
+            CircleButton(onClick = onAddClick, contentDescription = "Добавить музыку") {
+                Icon(Icons.Rounded.Add, null, tint = colors.label)
             }
         }
     ) {
-        item(key = "title") { LargeTitle("Медиатека") }
 
         if (totalCount == 0) {
             item(key = "empty") {

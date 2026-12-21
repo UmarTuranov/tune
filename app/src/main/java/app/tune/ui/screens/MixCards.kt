@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -40,7 +39,7 @@ import app.tune.recommend.Mix
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.Icon
 import app.tune.ui.components.SingleLine
-import app.tune.ui.components.placeholderBrush
+import app.tune.ui.components.placeholderColor
 import app.tune.ui.components.pressable
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.theme.TuneTheme
@@ -72,7 +71,7 @@ fun StationCard(
             .height(height)
             .pressable(onClick = onPlay, pressedScale = 0.98f)
             .clip(shape)
-            .background(placeholderBrush("station"))
+            .background(placeholderColor("station"))
     ) {
         covers.firstOrNull()?.let { cover ->
             AsyncImage(
@@ -89,7 +88,7 @@ fun StationCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.horizontalGradient(listOf(Color.Black.copy(veil + 0.15f), Color.Black.copy(veil))))
+                .background(Color.Black.copy(alpha = veil + 0.1f))
         )
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // A narrow card (the tablet row) gets smaller covers so the text keeps its room.

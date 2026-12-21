@@ -78,7 +78,6 @@ import app.tune.convert.ConversionTask
 import app.tune.convert.extractUrl
 import app.tune.search.SearchState
 import app.tune.ui.components.Icon
-import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SingleLine
@@ -86,7 +85,7 @@ import app.tune.ui.components.TrackPlayback
 import app.tune.ui.components.TrackRow
 import app.tune.ui.components.TrackSkeletonRow
 import app.tune.ui.components.TrackStatus
-import app.tune.ui.components.placeholderBrush
+import app.tune.ui.components.placeholderColor
 import app.tune.ui.components.pressable
 import app.tune.ui.components.trackStatus
 import app.tune.ui.theme.TuneTheme
@@ -145,7 +144,6 @@ fun SearchScreen(
     }
 
     ScrollScaffold(title = "Поиск") {
-        item(key = "title") { LargeTitle("Поиск") }
 
         item(key = "form") {
             SearchForm(
@@ -497,7 +495,7 @@ private fun TaskCard(
             Modifier
                 .size(width = 76.dp, height = 56.dp)
                 .clip(RoundedRectangle(12.dp))
-                .background(placeholderBrush(task.url))
+                .background(placeholderColor(task.url))
         ) {
             if (task.thumbnailUrl != null) {
                 AsyncImage(task.thumbnailUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())

@@ -22,26 +22,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tune.data.PlaylistSummary
 import app.tune.recommend.Mix
 import app.tune.ui.components.Artwork
+import app.tune.ui.components.CircleButton
 import app.tune.ui.components.Icon
-import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SectionTitle
 import app.tune.ui.components.SingleLine
-import app.tune.ui.components.placeholderBrush
+import app.tune.ui.components.placeholderColor
 import app.tune.ui.components.pressable
 import app.tune.ui.components.songCountLabel
-import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.theme.Graphite
-import app.tune.ui.theme.GraphiteDeep
-import app.tune.ui.theme.GraphiteLight
 import app.tune.ui.theme.TuneTheme
 import com.kyant.shapes.RoundedRectangle
 
@@ -75,13 +71,12 @@ fun PlaylistsScreen(
 
     ScrollScaffold(
         title = "Плейлисты",
-        actions = { listBackdrop ->
-            LiquidIconButton(onClick = onCreate, backdrop = listBackdrop, contentDescription = "Новый плейлист") {
-                Icon(Icons.Rounded.Add, null, tint = colors.accent)
+        actions = {
+            CircleButton(onClick = onCreate, contentDescription = "Новый плейлист") {
+                Icon(Icons.Rounded.Add, null, tint = colors.label)
             }
         }
     ) {
-        item(key = "title") { LargeTitle("Плейлисты") }
 
         items(tiles.chunked(columns), key = { row -> row.joinToString { it.key() } }) { row ->
             Row(
@@ -200,7 +195,7 @@ fun FavoritesCover(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedRectangle(14.dp))
-            .background(Brush.linearGradient(listOf(GraphiteLight, Graphite, GraphiteDeep))),
+            .background(Graphite),
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.Favorite, null, tint = Color.White, size = 56.dp)
@@ -236,7 +231,7 @@ fun PlaylistCover(covers: List<String>, seed: String, size: Dp, modifier: Modifi
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(shape)
-                .background(placeholderBrush(seed)),
+                .background(placeholderColor(seed)),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White, size = 52.dp)

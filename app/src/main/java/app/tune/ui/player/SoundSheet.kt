@@ -55,10 +55,9 @@ import app.tune.audio.EqualizerState
 import app.tune.audio.SoundSettings
 import app.tune.ui.components.SheetDivider
 import app.tune.ui.components.SingleLine
+import app.tune.ui.components.TuneSlider
 import app.tune.ui.components.pressable
-import app.tune.ui.glass.LiquidSlider
 import app.tune.ui.theme.TuneTheme
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -75,7 +74,7 @@ private val KnobSize = 24.dp
 
 /** Equalizer and crossfade, opened from the player. */
 @Composable
-fun SoundContent(sound: SoundSettings, backdrop: Backdrop) {
+fun SoundContent(sound: SoundSettings) {
     val equalizer by sound.equalizer.collectAsStateWithLifecycle()
     val crossfade by sound.crossfadeSeconds.collectAsStateWithLifecycle()
 
@@ -87,7 +86,7 @@ fun SoundContent(sound: SoundSettings, backdrop: Backdrop) {
     EqualizerBars(equalizer, onGainChange = sound::setGain)
     Spacer(Modifier.height(8.dp))
     SheetDivider()
-    CrossfadeSetting(crossfade, backdrop, onChange = sound::setCrossfadeSeconds)
+    CrossfadeSetting(crossfade, onChange = sound::setCrossfadeSeconds)
 }
 
 @Composable
@@ -296,7 +295,7 @@ private fun formatGain(gain: Float): String {
  *-----------------------------------------------------------------------------------------------*/
 
 @Composable
-private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -> Unit) {
+private fun CrossfadeSetting(seconds: Int, onChange: (Int) -> Unit) {
     val colors = TuneTheme.colors
     val haptic = LocalHapticFeedback.current
     // The slider must follow the finger freely; only what we store is whole seconds.
@@ -310,7 +309,7 @@ private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -
                 TuneTheme.type.body.copy(color = colors.secondaryLabel)
             )
         }
-        LiquidSlider(
+        TuneSlider(
             value = { if (dragging) dragValue else seconds.toFloat() },
             onValueChange = { value ->
                 dragValue = value
@@ -321,10 +320,8 @@ private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -
                 }
             },
             valueRange = 0f..MAX_CROSSFADE_SECONDS.toFloat(),
-            visibilityThreshold = 0.01f,
-            backdrop = backdrop,
             onDragStateChange = { isDragging ->
-                // On release the knob glides to the whole second it stopped near.
+                // On release the knob settles on the whole second it stopped near.
                 if (isDragging) dragValue = seconds.toFloat()
                 dragging = isDragging
             }

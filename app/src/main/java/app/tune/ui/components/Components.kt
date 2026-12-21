@@ -11,9 +11,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -35,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -46,13 +46,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.tune.ui.theme.GraphiteDeep
-import app.tune.ui.theme.GraphiteLight
 import app.tune.ui.theme.TuneTheme
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
@@ -112,25 +112,52 @@ fun Modifier.pressable(
     )
 }
 
+/** Round flat button: one icon on a soft fill, with a light tick under the finger. */
+@Composable
+fun CircleButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    container: Color = TuneTheme.colors.fill,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier
+            .size(size)
+            .pressable(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                },
+                pressedScale = 0.88f
+            )
+            .clip(CircleShape)
+            .background(container)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
 /**------------------------------------------------------------------------------------------------
  * Artwork
  *-----------------------------------------------------------------------------------------------*/
 
-private val placeholderGradients = listOf(
-    listOf(Color(0xFFFF5F6D), Color(0xFFFFC371)),
-    listOf(Color(0xFF7F7FD5), Color(0xFF86A8E7)),
-    listOf(Color(0xFF00C6FF), Color(0xFF0072FF)),
-    listOf(Color(0xFFF953C6), Color(0xFFB91D73)),
-    listOf(Color(0xFF43E97B), Color(0xFF38F9D7)),
-    listOf(Color(0xFFFA709A), Color(0xFFFEE140))
+/** Muted sleeve colors for songs without a cover, like blank record sleeves on a shelf. */
+private val placeholderTones = listOf(
+    Color(0xFF3E4A5C),
+    Color(0xFF5C4B3E),
+    Color(0xFF3E5C50),
+    Color(0xFF543E5C),
+    Color(0xFF5C3E47),
+    Color(0xFF4A4A4E)
 )
 
-fun placeholderColors(seed: String): List<Color> =
-    placeholderGradients[abs(seed.hashCode()) % placeholderGradients.size]
+fun placeholderColor(seed: String): Color = placeholderTones[abs(seed.hashCode()) % placeholderTones.size]
 
-fun placeholderBrush(seed: String): Brush = Brush.linearGradient(placeholderColors(seed))
-
-/** Square cover with continuous corners; falls back to a gradient with a note. */
+/** Square cover with continuous corners; falls back to a plain sleeve with a note. */
 @Composable
 fun Artwork(
     path: String?,
@@ -143,7 +170,7 @@ fun Artwork(
         modifier
             .size(size)
             .clip(RoundedRectangle(corner))
-            .background(placeholderBrush(seed)),
+            .background(placeholderColor(seed)),
         contentAlignment = Alignment.Center
     ) {
         if (path != null) {
@@ -162,28 +189,6 @@ fun Artwork(
 /**------------------------------------------------------------------------------------------------
  * Headers
  *-----------------------------------------------------------------------------------------------*/
-
-/** iOS large title with optional trailing actions on the same baseline. */
-@Composable
-fun LargeTitle(
-    title: String,
-    modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BasicText(
-            title,
-            style = TuneTheme.type.largeTitle.copy(color = TuneTheme.colors.label),
-            modifier = Modifier.weight(1f)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = actions)
-    }
-}
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
@@ -317,10 +322,10 @@ fun EmptyState(
             Modifier
                 .size(72.dp)
                 .clip(RoundedRectangle(22.dp))
-                .background(Brush.linearGradient(listOf(GraphiteLight, GraphiteDeep))),
+                .background(colors.fill),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, null, tint = Color.White, size = 36.dp)
+            Icon(icon, null, tint = colors.label, size = 32.dp)
         }
         Spacer(Modifier.height(16.dp))
         BasicText(title, style = TuneTheme.type.title3.copy(color = colors.label))

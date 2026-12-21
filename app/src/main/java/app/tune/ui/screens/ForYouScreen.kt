@@ -29,7 +29,6 @@ import app.tune.ui.components.TrackStatus
 import app.tune.ui.components.trackStatus
 import app.tune.youtube.YouTubeTrack
 import app.tune.ui.components.EmptyState
-import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SingleLine
@@ -65,7 +64,6 @@ fun ForYouScreen(
     val addable = state.items.filter { statuses[it.videoId] == TrackStatus.New }
 
     ScrollScaffold(title = "Для тебя") {
-        item(key = "title") { LargeTitle("Для тебя") }
 
         when {
             !hasLibrary -> item(key = "empty") {

@@ -3,6 +3,7 @@ package app.tune.ui.components
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -15,6 +16,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -32,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -39,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,54 +53,84 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.tune.ui.glass.glass
 import app.tune.ui.theme.TuneTheme
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.launch
 
 /**------------------------------------------------------------------------------------------------
  * Sheet
  *-----------------------------------------------------------------------------------------------*/
 
-/** Floating glass sheet inset from the screen edges, the iOS 26 way. */
+/**
+ * Bottom sheet on a solid surface with a grab handle. It follows a downward drag
+ * and closes once pulled far or flung, like Android sheets do.
+ */
 @Composable
-fun GlassSheet(
+fun BottomSheet(
     visible: Boolean,
-    backdrop: Backdrop,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    val dismissDistance = with(LocalDensity.current) { 120.dp.toPx() }
+    LaunchedEffect(visible) { if (visible) offset.snapTo(0f) }
+
     Scrim(visible, onDismiss)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(spring(0.8f, Spring.StiffnessMediumLow)) { it } + fadeIn(tween(150)),
-            exit = slideOutVertically(spring(1f, Spring.StiffnessMedium)) { it } + fadeOut(tween(150))
+            enter = slideInVertically(spring(0.9f, Spring.StiffnessMediumLow)) { it },
+            exit = slideOutVertically(spring(1f, Spring.StiffnessMedium)) { it }
         ) {
             Column(
                 Modifier
+                    // A sheet across a whole tablet or car screen reads poorly; keep it phone-wide.
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = offset.value }
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { delta ->
+                            scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) }
+                        },
+                        onDragStopped = { velocity ->
+                            if (offset.value > dismissDistance || velocity > 2000f) {
+                                onDismiss()
+                            } else {
+                                offset.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium))
+                            }
+                        }
+                    )
+                    .clip(SheetShape)
+                    .background(TuneTheme.colors.card)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(8.dp)
-                    // A sheet across a whole tablet or car screen reads poorly; keep it phone-wide.
-                    .widthIn(max = 520.dp)
-                    .glass(backdrop, shape = { RoundedRectangle(34.dp) }, tint = TuneTheme.colors.card.copy(alpha = 0.72f))
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                content = content
-            )
+                    .padding(bottom = 12.dp)
+            ) {
+                Grabber(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp, bottom = 6.dp)
+                )
+                content()
+            }
         }
     }
     if (visible) BackHandler(onBack = onDismiss)
 }
+
+private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable
 fun SheetHeader(title: String, subtitle: String? = null, leading: (@Composable () -> Unit)? = null) {
@@ -129,14 +165,15 @@ fun SheetAction(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(RoundedRectangle(18.dp))
+            .clip(RoundedRectangle(14.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp)
-            .height(50.dp),
+            .height(52.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BasicText(title, style = TuneTheme.type.body.copy(color = tint), modifier = Modifier.weight(1f))
         Icon(icon, null, tint = tint, size = 22.dp)
+        Spacer(Modifier.width(16.dp))
+        BasicText(title, style = TuneTheme.type.body.copy(color = tint), modifier = Modifier.weight(1f))
     }
 }
 
@@ -155,11 +192,10 @@ fun SheetDivider() {
  * Dialog
  *-----------------------------------------------------------------------------------------------*/
 
-/** Centered glass alert with a text field, used for naming playlists and editing songs. */
+/** Centered alert with a text field, used for naming playlists and editing songs. */
 @Composable
-fun GlassInputDialog(
+fun InputDialog(
     visible: Boolean,
-    backdrop: Backdrop,
     title: String,
     message: String?,
     initialValue: String,
@@ -186,7 +222,7 @@ fun GlassInputDialog(
             exit = scaleOut(tween(160), targetScale = 0.95f) + fadeOut(tween(160))
         ) {
             DialogCard(
-                backdrop, title, message, initialValue, placeholder, confirmText,
+                title, message, initialValue, placeholder, confirmText,
                 secondField, suggestions, onDismiss, onConfirm
             )
         }
@@ -196,7 +232,6 @@ fun GlassInputDialog(
 
 @Composable
 private fun DialogCard(
-    backdrop: Backdrop,
     title: String,
     message: String?,
     initialValue: String,
@@ -215,8 +250,10 @@ private fun DialogCard(
 
     Column(
         Modifier
-            .padding(horizontal = 40.dp)
-            .glass(backdrop, shape = { RoundedRectangle(32.dp) }, tint = colors.card.copy(alpha = 0.78f))
+            .padding(horizontal = 32.dp)
+            .widthIn(max = 420.dp)
+            .clip(RoundedRectangle(28.dp))
+            .background(colors.card)
             .fillMaxWidth()
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
