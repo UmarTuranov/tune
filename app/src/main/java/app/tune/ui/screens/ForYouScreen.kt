@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import app.tune.convert.ConversionTask
 import app.tune.recommend.RecommendationsState
+import app.tune.ui.components.TrackPlayback
 import app.tune.ui.components.TrackRow
 import app.tune.ui.components.TrackSkeletonRow
 import app.tune.ui.components.TrackStatus
@@ -49,15 +50,17 @@ fun ForYouScreen(
     hasLibrary: Boolean,
     onAppear: () -> Unit,
     onRefresh: () -> Unit,
+    playbackOf: (videoId: String) -> TrackPlayback,
+    onPreview: (YouTubeTrack) -> Unit,
     onAdd: (YouTubeTrack) -> Unit,
     onHide: (YouTubeTrack) -> Unit,
     onPlaySaved: (videoId: String) -> Unit,
-    onGoToConverter: () -> Unit
+    onGoToSearch: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(Unit) { onAppear() }
     val statuses = remember(state.items, tasks, librarySourceIds) {
-        state.items.associate { it.videoId to trackStatus(it, tasks, librarySourceIds) }
+        state.items.associate { it.videoId to trackStatus(it.videoId, tasks, librarySourceIds) }
     }
     val addable = state.items.filter { statuses[it.videoId] == TrackStatus.New }
 
@@ -71,7 +74,7 @@ fun ForYouScreen(
                     title = "Подборка появится скоро",
                     message = "Добавьте пару песен, и Tune найдёт на YouTube похожие"
                 ) {
-                    PrimaryButton("Добавить по ссылке", onClick = onGoToConverter, modifier = Modifier.fillMaxWidth())
+                    PrimaryButton("Найти песню", onClick = onGoToSearch, modifier = Modifier.fillMaxWidth())
                 }
             }
             state.items.isEmpty() && state.isLoading -> items(SKELETON_ROWS, key = { "skeleton-$it" }) { TrackSkeletonRow() }
@@ -97,17 +100,10 @@ fun ForYouScreen(
                     TrackRow(
                         item = item,
                         status = status,
+                        playback = playbackOf(item.videoId),
                         showDivider = index != state.items.lastIndex,
-                        onClick = {
-                            when (status) {
-                                TrackStatus.New, TrackStatus.Failed -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    onAdd(item)
-                                }
-                                TrackStatus.Saved -> onPlaySaved(item.videoId)
-                                is TrackStatus.Converting -> Unit
-                            }
-                        },
+                        onClick = { if (status == TrackStatus.Saved) onPlaySaved(item.videoId) else onPreview(item) },
+                        onAdd = { onAdd(item) },
                         modifier = Modifier.animateItem(),
                         onLongClick = { onHide(item) }
                     )

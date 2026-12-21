@@ -11,6 +11,7 @@ import app.tune.recommend.Recommender
 import app.tune.search.SongSearch
 import app.tune.update.Updater
 import app.tune.youtube.YouTubeCatalog
+import app.tune.youtube.YouTubePreview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,7 @@ class TuneApp : Application() {
     val youTube by lazy { YouTubeCatalog(converter) }
     val recommender by lazy { Recommender(this, database.dao(), youTube, appScope) }
     val search by lazy { SongSearch(youTube, appScope) }
+    val preview by lazy { YouTubePreview(youTube, player, appScope) }
     val updater by lazy { Updater(this, appScope) }
 
     override fun onCreate() {

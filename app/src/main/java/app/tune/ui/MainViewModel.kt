@@ -31,6 +31,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val sound = app.sound
     val recommender = app.recommender
     val search = app.search
+    val preview = app.preview
     val updater = app.updater
 
     /**--------------------------------------------------------------------------------------------

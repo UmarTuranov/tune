@@ -82,6 +82,7 @@ import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SingleLine
+import app.tune.ui.components.TrackPlayback
 import app.tune.ui.components.TrackRow
 import app.tune.ui.components.TrackSkeletonRow
 import app.tune.ui.components.TrackStatus
@@ -92,6 +93,7 @@ import app.tune.ui.theme.TuneTheme
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import app.tune.youtube.YouTubeTrack
 import kotlinx.coroutines.delay
 
 private const val SEARCH_DELAY_MS = 600L
@@ -104,10 +106,12 @@ fun SearchScreen(
     search: SearchState,
     tasks: List<ConversionTask>,
     librarySourceIds: Set<String>,
+    playbackOf: (videoId: String) -> TrackPlayback,
     format: AudioFormat,
     onFormatChange: (AudioFormat) -> Unit,
     onSearch: (String) -> Unit,
     onClearSearch: () -> Unit,
+    onPreview: (YouTubeTrack) -> Unit,
     onConvert: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDismiss: (String) -> Unit,
@@ -157,7 +161,7 @@ fun SearchScreen(
         if (search.query.isEmpty()) {
             item(key = "hint") { ShareHint() }
         } else {
-            searchResults(search, tasks, librarySourceIds, onConvert, onPlaySaved)
+            searchResults(search, tasks, librarySourceIds, playbackOf, onPreview, onConvert, onPlaySaved)
         }
 
         downloads(tasks, onCancel, onDismiss, onClearFinished, onPlaySong)
@@ -174,6 +178,8 @@ private fun LazyListScope.searchResults(
     search: SearchState,
     tasks: List<ConversionTask>,
     librarySourceIds: Set<String>,
+    playbackOf: (videoId: String) -> TrackPlayback,
+    onPreview: (YouTubeTrack) -> Unit,
     onConvert: (String) -> Unit,
     onPlaySaved: (videoId: String) -> Unit
 ) {
@@ -183,18 +189,14 @@ private fun LazyListScope.searchResults(
         search.error != null -> item(key = "results-error") { SearchNote(search.error) }
         search.results.isEmpty() -> item(key = "results-empty") { SearchNote("Ничего не нашлось") }
         else -> itemsIndexed(search.results, key = { _, item -> "result-${item.videoId}" }) { index, item ->
-            val status = trackStatus(item, tasks, librarySourceIds)
+            val status = trackStatus(item.videoId, tasks, librarySourceIds)
             TrackRow(
                 item = item,
                 status = status,
+                playback = playbackOf(item.videoId),
                 showDivider = index < search.results.lastIndex,
-                onClick = {
-                    when (status) {
-                        TrackStatus.New, TrackStatus.Failed -> onConvert(item.url)
-                        TrackStatus.Saved -> onPlaySaved(item.videoId)
-                        is TrackStatus.Converting -> Unit
-                    }
-                },
+                onClick = { if (status == TrackStatus.Saved) onPlaySaved(item.videoId) else onPreview(item) },
+                onAdd = { onConvert(item.url) },
                 modifier = Modifier.animateItem()
             )
         }

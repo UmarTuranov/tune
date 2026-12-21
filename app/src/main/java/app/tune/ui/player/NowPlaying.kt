@@ -35,12 +35,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -74,7 +77,9 @@ import app.tune.player.PlayerState
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.Grabber
 import app.tune.ui.components.Icon
+import app.tune.ui.components.ProgressRing
 import app.tune.ui.components.SingleLine
+import app.tune.ui.components.TrackStatus
 import app.tune.ui.components.formatDuration
 import app.tune.ui.components.pressable
 import app.tune.ui.glass.LiquidIconButton
@@ -109,6 +114,8 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onMore: () -> Unit,
     onSound: () -> Unit,
+    previewStatus: TrackStatus? = null,
+    onAddPreview: () -> Unit = {},
     artBackdrop: LayerBackdrop = rememberLayerBackdrop()
 ) {
     val song = state.nowPlaying ?: return
@@ -162,7 +169,13 @@ fun NowPlayingScreen(
             Spacer(Modifier.weight(0.6f))
             BreathingArtwork(song, state.isPlaying)
             Spacer(Modifier.weight(0.5f))
-            TitleRow(song, isFavorite, artBackdrop, onToggleFavorite, onMore)
+            TitleRow(song, artBackdrop) {
+                if (previewStatus != null) {
+                    AddPreviewButton(previewStatus, artBackdrop, onAddPreview)
+                } else {
+                    SongButtons(isFavorite, artBackdrop, onToggleFavorite, onMore)
+                }
+            }
             Spacer(Modifier.height(22.dp))
             SeekBar(state, artBackdrop, onSeek)
             Spacer(Modifier.weight(0.4f))
@@ -206,7 +219,7 @@ private fun BreathingArtwork(song: NowPlaying, isPlaying: Boolean) {
             transitionSpec = {
                 (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith (fadeOut() + scaleOut(targetScale = 1.04f))
             },
-            contentKey = { it.songId },
+            contentKey = { it.mediaId },
             label = "artwork"
         ) { current ->
             Artwork(
@@ -227,14 +240,7 @@ private fun BreathingArtwork(song: NowPlaying, isPlaying: Boolean) {
 }
 
 @Composable
-private fun TitleRow(
-    song: NowPlaying,
-    isFavorite: Boolean,
-    backdrop: Backdrop,
-    onToggleFavorite: () -> Unit,
-    onMore: () -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
+private fun TitleRow(song: NowPlaying, backdrop: Backdrop, actions: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             BasicText(
@@ -246,6 +252,14 @@ private fun TitleRow(
             SingleLine(song.artist, TuneTheme.type.title3.copy(color = OnArtSecondary, fontWeight = null))
         }
         Spacer(Modifier.width(12.dp))
+        actions()
+    }
+}
+
+@Composable
+private fun SongButtons(isFavorite: Boolean, backdrop: Backdrop, onToggleFavorite: () -> Unit, onMore: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
         LiquidIconButton(
             onClick = {
                 haptic.performHapticFeedback(if (isFavorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
@@ -282,6 +296,47 @@ private fun TitleRow(
             refractive = false
         ) {
             Icon(Icons.Rounded.MoreHoriz, null, tint = OnArt, size = 22.dp)
+        }
+    }
+}
+
+/** A streamed song is not in the library yet: plus, then a ring while it saves, then a check. */
+@Composable
+private fun AddPreviewButton(status: TrackStatus, backdrop: Backdrop, onAdd: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val addable = status == TrackStatus.New || status == TrackStatus.Failed
+    LiquidIconButton(
+        onClick = {
+            if (addable) {
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onAdd()
+            }
+        },
+        backdrop = backdrop,
+        contentDescription = if (status == TrackStatus.Saved) "В медиатеке" else "Добавить в медиатеку",
+        size = 40.dp,
+        surfaceColor = GlassOnArt,
+        refractive = false
+    ) {
+        AnimatedContent(
+            targetState = status,
+            contentKey = { it::class },
+            transitionSpec = {
+                scaleIn(spring(0.5f, Spring.StiffnessMedium), initialScale = 0.4f) togetherWith scaleOut(targetScale = 0.4f)
+            },
+            label = "add-preview"
+        ) { current ->
+            when (current) {
+                TrackStatus.New -> Icon(Icons.Rounded.Add, null, tint = OnArt, size = 24.dp)
+                TrackStatus.Failed -> Icon(Icons.Rounded.Refresh, null, tint = OnArt, size = 22.dp)
+                is TrackStatus.Converting -> ProgressRing(
+                    current.progress,
+                    size = 22.dp,
+                    track = OnArt.copy(alpha = 0.3f),
+                    fill = OnArt
+                )
+                TrackStatus.Saved -> Icon(Icons.Rounded.Check, null, tint = OnArt, size = 22.dp)
+            }
         }
     }
 }
@@ -445,7 +500,7 @@ fun MiniPlayer(
             .padding(start = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AnimatedContent(targetState = song, contentKey = { it.songId }, label = "mini-art") { current ->
+        AnimatedContent(targetState = song, contentKey = { it.mediaId }, label = "mini-art") { current ->
             Artwork(current.artworkPath, current.title, size = 42.dp, corner = 10.dp)
         }
         Spacer(Modifier.width(12.dp))

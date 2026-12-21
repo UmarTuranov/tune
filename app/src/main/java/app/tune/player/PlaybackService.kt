@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.tune.MainActivity
@@ -71,6 +72,7 @@ class PlaybackService : MediaSessionService() {
                 isMain
             )
             .setHandleAudioBecomingNoisy(isMain)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(StreamHeaders.dataSourceFactory(this)))
             .build()
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

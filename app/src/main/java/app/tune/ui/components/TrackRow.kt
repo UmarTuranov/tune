@@ -1,14 +1,19 @@
 package app.tune.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
@@ -18,6 +23,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,10 +46,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import app.tune.convert.ConversionStage
 import app.tune.convert.ConversionTask
 import app.tune.ui.theme.TuneTheme
@@ -52,6 +62,9 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 private val CoverSize = 56.dp
+private val BadgeTarget = 44.dp
+private const val PausedBarHeight = 0.3f
+private val BarPeriodsMs = listOf(420, 560, 360)
 
 /** Where a YouTube song stands: still to add, on its way, or already in the library. */
 sealed interface TrackStatus {
@@ -61,9 +74,19 @@ sealed interface TrackStatus {
     data object Failed : TrackStatus
 }
 
-fun trackStatus(item: YouTubeTrack, tasks: List<ConversionTask>, library: Set<String>): TrackStatus {
-    if (item.videoId in library) return TrackStatus.Saved
-    val task = tasks.firstOrNull { item.videoId in it.url } ?: return TrackStatus.New
+/** Whether the row's song is the one the player streams right now. */
+enum class TrackPlayback { Idle, Loading, Playing, Paused }
+
+fun trackPlayback(videoId: String, loadingId: String?, previewId: String?, isPlaying: Boolean): TrackPlayback = when {
+    loadingId == videoId -> TrackPlayback.Loading
+    previewId != videoId -> TrackPlayback.Idle
+    isPlaying -> TrackPlayback.Playing
+    else -> TrackPlayback.Paused
+}
+
+fun trackStatus(videoId: String, tasks: List<ConversionTask>, library: Set<String>): TrackStatus {
+    if (videoId in library) return TrackStatus.Saved
+    val task = tasks.firstOrNull { videoId in it.url } ?: return TrackStatus.New
     return when (val stage = task.stage) {
         is ConversionStage.Done -> TrackStatus.Saved
         is ConversionStage.Failed -> TrackStatus.Failed
@@ -76,13 +99,15 @@ fun trackStatus(item: YouTubeTrack, tasks: List<ConversionTask>, library: Set<St
  * Rows
  *-----------------------------------------------------------------------------------------------*/
 
-/** A YouTube song in "For you" and search: tap adds it, or plays it once saved. */
+/** A YouTube song in "For you" and search: tap listens to it, the badge saves it. */
 @Composable
 fun TrackRow(
     item: YouTubeTrack,
     status: TrackStatus,
+    playback: TrackPlayback,
     showDivider: Boolean,
     onClick: () -> Unit,
+    onAdd: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -94,15 +119,21 @@ fun TrackRow(
             .padding(start = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AsyncImage(
-            model = item.thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(CoverSize)
                 .clip(RoundedRectangle(8.dp))
-                .background(placeholderBrush(item.title))
-        )
+                .background(placeholderBrush(item.title)),
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = item.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            PlaybackOverlay(playback)
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(
@@ -120,7 +151,7 @@ fun TrackRow(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                StatusBadge(status)
+                StatusBadge(status, onAdd)
             }
             if (showDivider) {
                 Box(
@@ -136,23 +167,46 @@ fun TrackRow(
 
 /** Plus, then a progress ring while it converts, then a check: one spot, morphing in place. */
 @Composable
-private fun StatusBadge(status: TrackStatus) {
+private fun StatusBadge(status: TrackStatus, onAdd: () -> Unit) {
     val colors = TuneTheme.colors
-    AnimatedContent(
-        targetState = status,
-        contentKey = { it::class },
-        transitionSpec = {
-            scaleIn(spring(0.55f, Spring.StiffnessMedium), initialScale = 0.4f) togetherWith scaleOut(targetScale = 0.4f)
-        },
-        label = "status"
-    ) { current ->
-        when (current) {
-            TrackStatus.New, TrackStatus.Failed -> Badge(if (current == TrackStatus.Failed) colors.red else colors.accent) {
-                Icon(if (current == TrackStatus.Failed) Icons.Rounded.Refresh else Icons.Rounded.Add, null, tint = Color.White, size = 20.dp)
-            }
-            is TrackStatus.Converting -> ProgressRing(current.progress)
-            TrackStatus.Saved -> Badge(colors.green.copy(alpha = 0.16f)) {
-                Icon(Icons.Rounded.Check, "В медиатеке", tint = colors.green, size = 20.dp)
+    val haptic = LocalHapticFeedback.current
+    val addable = status == TrackStatus.New || status == TrackStatus.Failed
+    // A finger-sized target around the 32 dp badge, so a near miss does not start playback.
+    val tap = if (addable) {
+        Modifier.pressable(onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            onAdd()
+        })
+    } else {
+        Modifier
+    }
+    Box(
+        Modifier
+            .size(BadgeTarget)
+            .then(tap),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = status,
+            contentKey = { it::class },
+            transitionSpec = {
+                scaleIn(spring(0.55f, Spring.StiffnessMedium), initialScale = 0.4f) togetherWith scaleOut(targetScale = 0.4f)
+            },
+            label = "status"
+        ) { current ->
+            when (current) {
+                TrackStatus.New, TrackStatus.Failed -> Badge(if (current == TrackStatus.Failed) colors.red else colors.accent) {
+                    Icon(
+                        if (current == TrackStatus.Failed) Icons.Rounded.Refresh else Icons.Rounded.Add,
+                        "Добавить в медиатеку",
+                        tint = Color.White,
+                        size = 20.dp
+                    )
+                }
+                is TrackStatus.Converting -> ProgressRing(current.progress)
+                TrackStatus.Saved -> Badge(colors.green.copy(alpha = 0.16f)) {
+                    Icon(Icons.Rounded.Check, "В медиатеке", tint = colors.green, size = 20.dp)
+                }
             }
         }
     }
@@ -169,10 +223,72 @@ private fun Badge(background: Color, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/**------------------------------------------------------------------------------------------------
+ * Playback
+ *-----------------------------------------------------------------------------------------------*/
+
+/** Over the cover: a spinner while the link loads, then bars that dance while it plays. */
+@Composable
+private fun PlaybackOverlay(playback: TrackPlayback) {
+    AnimatedVisibility(
+        visible = playback != TrackPlayback.Idle,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.42f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (playback == TrackPlayback.Loading) {
+                ProgressRing(progress = null, size = 22.dp, track = Color.White.copy(alpha = 0.3f), fill = Color.White)
+            } else {
+                PlayingBars(playing = playback == TrackPlayback.Playing)
+            }
+        }
+    }
+}
+
+/** Three bars on their own rhythms; they settle low when paused. */
+@Composable
+private fun PlayingBars(playing: Boolean) {
+    val transition = rememberInfiniteTransition(label = "bars")
+    val heights = BarPeriodsMs.map { period ->
+        transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(period, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar"
+        )
+    }
+    val level by animateFloatAsState(if (playing) 1f else 0f, tween(300), label = "bars-level")
+    Row(
+        Modifier.height(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        heights.forEach { height ->
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .fillMaxHeight(lerp(PausedBarHeight, height.value, level))
+                    .clip(Capsule())
+                    .background(Color.White)
+            )
+        }
+    }
+}
+
 /** Fills with download progress; spins while the share is unknown (preparing, converting). */
 @Composable
-private fun ProgressRing(progress: Float?, size: Dp = 32.dp) {
-    val colors = TuneTheme.colors
+fun ProgressRing(
+    progress: Float?,
+    size: Dp = 32.dp,
+    track: Color = TuneTheme.colors.fill,
+    fill: Color = TuneTheme.colors.accent
+) {
     val rotation by rememberInfiniteTransition(label = "ring").animateFloat(
         initialValue = 0f,
         targetValue = 360f,
@@ -184,12 +300,12 @@ private fun ProgressRing(progress: Float?, size: Dp = 32.dp) {
             .size(size)
             .graphicsLayer { rotationZ = if (progress == null) rotation else 0f }
             .drawBehind {
-                val stroke = 3.dp.toPx()
+                val stroke = (this.size.minDimension / 11).coerceAtLeast(2.dp.toPx())
                 val inset = stroke / 2
                 val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-                drawArc(colors.fill, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+                drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
                 drawArc(
-                    colors.accent,
+                    fill,
                     startAngle = -90f,
                     sweepAngle = 360f * (progress ?: 0.28f).coerceAtLeast(0.04f),
                     useCenter = false,

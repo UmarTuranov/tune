@@ -11,6 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +72,12 @@ class Converter(
 ) {
 
     private val musicDir = File(context.filesDir, "music").apply { mkdirs() }
+
+    /**
+     * yt-dlp keeps YouTube's player code and solved challenges here. Without it every run
+     * downloads the player again and re-solves it in QuickJS, some 20 s on a phone.
+     */
+    val ytDlpCacheDir: String = File(context.cacheDir, "yt-dlp").absolutePath
     private val engineMutex = Mutex()
     private var engineReady = false
 
@@ -125,11 +133,31 @@ class Converter(
         _tasks.update { tasks -> tasks.filter { it.isActive } }
     }
 
+    /**
+     * Runs [block] with the fast YouTube client, then once more with yt-dlp's own choice of
+     * clients if that fails. A cancelled caller, whose process was killed, does not retry.
+     */
+    suspend fun <T> withFastClient(block: suspend (extractorArgs: String?) -> T): T =
+        try {
+            block(FAST_YOUTUBE_CLIENT)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            currentCoroutineContext().ensureActive()
+            block(null)
+        }
+
+    private fun YoutubeDLRequest.withClient(extractorArgs: String?): YoutubeDLRequest = apply {
+        addOption("--cache-dir", ytDlpCacheDir)
+        extractorArgs?.let { addOption("--extractor-args", it) }
+    }
+
     private suspend fun run(task: ConversionTask) {
         ensureEngine()
         val ytdl = YoutubeDL.getInstance()
 
-        val info = ytdl.getInfo(YoutubeDLRequest(task.url).addOption("--no-playlist"))
+        val info = withFastClient { args ->
+            ytdl.getInfo(YoutubeDLRequest(task.url).addOption("--no-playlist").withClient(args))
+        }
         val sourceId = info.id ?: task.url
         val metadata = TrackMetadata.parse(rawTitle = info.title ?: info.fulltitle.orEmpty(), uploader = info.uploader)
         updateTask(task.id) {
@@ -141,28 +169,8 @@ class Converter(
             return
         }
 
-        val request = YoutubeDLRequest(task.url).apply {
-            addOption("--no-playlist")
-            addOption("--no-mtime")
-            addOption("-f", "bestaudio/best")
-            addOption("-x")
-            addOption("--audio-format", task.format.extension)
-            addOption("--audio-quality", "0")
-            addOption("--write-thumbnail")
-            addOption("--convert-thumbnails", "jpg")
-            addOption("-o", "${musicDir.absolutePath}/%(id)s.%(ext)s")
-            addOption("--newline")
-            addOption("--progress-template", PROGRESS_TEMPLATE)
-        }
         updateTask(task.id) { copy(stage = ConversionStage.Downloading(0f, -1)) }
-        ytdl.execute(request, task.id) { _, _, line ->
-            val stage = when {
-                // Only the audio step: yt-dlp now converts the cover before the download even starts.
-                line.contains("[ExtractAudio]") -> ConversionStage.Converting
-                else -> parseProgress(line) ?: return@execute
-            }
-            updateTask(task.id) { if (this.stage is ConversionStage.Converting) this else copy(stage = stage) }
-        }
+        withFastClient { args -> download(task, args) }
 
         val audio = File(musicDir, "$sourceId.${task.format.extension}")
         check(audio.exists()) { "Файл не создан" }
@@ -179,6 +187,31 @@ class Converter(
             )
         )
         updateTask(task.id) { copy(stage = ConversionStage.Done(songId, alreadyExisted = false)) }
+    }
+
+    private fun download(task: ConversionTask, extractorArgs: String?) {
+        val request = YoutubeDLRequest(task.url).apply {
+            addOption("--no-playlist")
+            withClient(extractorArgs)
+            addOption("--no-mtime")
+            addOption("-f", "bestaudio/best")
+            addOption("-x")
+            addOption("--audio-format", task.format.extension)
+            addOption("--audio-quality", "0")
+            addOption("--write-thumbnail")
+            addOption("--convert-thumbnails", "jpg")
+            addOption("-o", "${musicDir.absolutePath}/%(id)s.%(ext)s")
+            addOption("--newline")
+            addOption("--progress-template", PROGRESS_TEMPLATE)
+        }
+        YoutubeDL.getInstance().execute(request, task.id) { _, _, line ->
+            val stage = when {
+                // Only the audio step: yt-dlp now converts the cover before the download even starts.
+                line.contains("[ExtractAudio]") -> ConversionStage.Converting
+                else -> parseProgress(line) ?: return@execute
+            }
+            updateTask(task.id) { if (this.stage is ConversionStage.Converting) this else copy(stage = stage) }
+        }
     }
 
     suspend fun ensureEngine() = engineMutex.withLock {
@@ -234,6 +267,12 @@ class Converter(
         const val PROGRESS_TEMPLATE = "download:$PROGRESS_MARK %(progress.downloaded_bytes)s " +
             "%(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s"
         const val KEY_LAST_UPDATE = "ytdlp_last_update"
+
+        /**
+         * The visionOS client hands out audio links that need no player code, so yt-dlp
+         * skips downloading it and solving its challenge in QuickJS: ~4 s instead of ~25.
+         */
+        const val FAST_YOUTUBE_CLIENT = "youtube:player_client=visionos;player_skip=js"
         const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
     }
 }

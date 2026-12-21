@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.tune.data.Song
+import app.tune.youtube.YouTubeTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,17 +23,25 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
+private const val PREVIEW_PREFIX = "yt:"
+
 /**------------------------------------------------------------------------------------------------
  * State
  *-----------------------------------------------------------------------------------------------*/
 
 @Immutable
 data class NowPlaying(
-    val songId: Long,
+    val mediaId: String,
     val title: String,
     val artist: String,
+    /** A file path for saved songs, a web address for previews. */
     val artworkPath: String?
-)
+) {
+    val songId: Long get() = mediaId.toLongOrNull() ?: -1
+
+    /** Set while a YouTube song plays without being saved. */
+    val previewVideoId: String? get() = mediaId.removePrefix(PREVIEW_PREFIX).takeIf { it != mediaId }
+}
 
 @Immutable
 data class PlayerState(
@@ -94,6 +103,18 @@ class PlayerController(
         if (forceShuffle) player.shuffleModeEnabled = true
         val start = if (forceShuffle) queue.indices.random() else startIndex
         player.setMediaItems(queue.map { it.toMediaItem() }, start, 0L)
+        player.prepare()
+        player.play()
+    }
+
+    /** Plays a YouTube song from the web, alone, without adding it to the library. */
+    fun playPreview(track: YouTubeTrack, streamUrl: String, startMs: Long) = withController { player ->
+        val item = MediaItem.Builder()
+            .setMediaId(PREVIEW_PREFIX + track.videoId)
+            .setUri(streamUrl)
+            .setMediaMetadata(metadata(track.title, track.artist, Uri.parse(track.thumbnailUrl)))
+            .build()
+        player.setMediaItem(item, startMs)
         player.prepare()
         player.play()
     }
@@ -164,10 +185,12 @@ class PlayerController(
         _state.value = PlayerState(
             nowPlaying = item?.let {
                 NowPlaying(
-                    songId = it.mediaId.toLongOrNull() ?: -1,
+                    mediaId = it.mediaId,
                     title = it.mediaMetadata.title?.toString().orEmpty(),
                     artist = it.mediaMetadata.artist?.toString().orEmpty(),
-                    artworkPath = it.mediaMetadata.artworkUri?.path
+                    artworkPath = it.mediaMetadata.artworkUri?.let { uri ->
+                        if (uri.scheme == "file") uri.path else uri.toString()
+                    }
                 )
             },
             isPlaying = player.isPlaying,
@@ -199,13 +222,14 @@ class PlayerController(
         MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(Uri.fromFile(File(filePath)))
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setArtworkUri(artworkPath?.let { Uri.fromFile(File(it)) })
-                    .build()
-            )
+            .setMediaMetadata(metadata(title, artist, artworkPath?.let { Uri.fromFile(File(it)) }))
+            .build()
+
+    private fun metadata(title: String, artist: String, artwork: Uri?): MediaMetadata =
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setArtworkUri(artwork)
             .build()
 
     private companion object {

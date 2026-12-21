@@ -58,9 +58,9 @@ fun LibraryScreen(
                 EmptyState(
                     icon = Icons.Rounded.LibraryMusic,
                     title = "Здесь будет ваша музыка",
-                    message = "Вставьте ссылку на видео или нажмите «Поделиться» в YouTube и выберите Tune"
+                    message = "Найдите песню во вкладке «Поиск» или нажмите «Поделиться» в YouTube и выберите Tune"
                 ) {
-                    PrimaryButton("Добавить по ссылке", onClick = onAddClick, modifier = Modifier.fillMaxWidth())
+                    PrimaryButton("Найти песню", onClick = onAddClick, modifier = Modifier.fillMaxWidth())
                 }
             }
             return@ScrollScaffold

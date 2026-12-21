@@ -57,6 +57,8 @@ import app.tune.player.PlayerState
 import app.tune.ui.components.GlassInputDialog
 import app.tune.ui.components.GlassSheet
 import app.tune.ui.components.Icon
+import app.tune.ui.components.trackPlayback
+import app.tune.ui.components.trackStatus
 import app.tune.ui.glass.LiquidBottomTab
 import app.tune.ui.glass.LiquidBottomTabs
 import app.tune.ui.glass.LocalBackdropPreBlurred
@@ -72,6 +74,7 @@ import app.tune.ui.screens.PlaylistsScreen
 import app.tune.ui.screens.SearchScreen
 import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
+import app.tune.youtube.YouTubeTrack
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -107,6 +110,13 @@ fun TuneRoot(vm: MainViewModel) {
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val recommendations by vm.recommender.state.collectAsStateWithLifecycle()
     val search by vm.search.state.collectAsStateWithLifecycle()
+    val previewLoadingId by vm.preview.loadingId.collectAsStateWithLifecycle()
+    // Keyed on the few values rows need, so the 4 Hz position updates do not redraw them.
+    val previewId = player.nowPlaying?.previewVideoId
+    val isPlaying = player.isPlaying
+    val playbackOf = remember(previewLoadingId, previewId, isPlaying) {
+        { videoId: String -> trackPlayback(videoId, previewLoadingId, previewId, isPlaying) }
+    }
     val librarySourceIds = remember(songs) { songs.mapTo(HashSet()) { it.sourceId } }
 
     var tab by rememberSaveable { mutableIntStateOf(TAB_LIBRARY) }
@@ -122,6 +132,7 @@ fun TuneRoot(vm: MainViewModel) {
             tab = TAB_SEARCH
         }
     }
+    LaunchedEffect(Unit) { vm.preview.errors.collect { toast = it } }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(1800)
@@ -219,10 +230,12 @@ fun TuneRoot(vm: MainViewModel) {
                             hasLibrary = songs.isNotEmpty(),
                             onAppear = vm.recommender::refreshIfStale,
                             onRefresh = vm.recommender::refresh,
+                            playbackOf = playbackOf,
+                            onPreview = vm.preview::play,
                             onAdd = { vm.convert(it.url) },
                             onHide = { vm.recommender.hide(it.videoId) },
                             onPlaySaved = playSaved,
-                            onGoToConverter = { tab = TAB_SEARCH }
+                            onGoToSearch = { tab = TAB_SEARCH }
                         )
                         currentTab == TAB_PLAYLISTS -> PlaylistsScreen(
                             playlists = playlists,
@@ -234,10 +247,12 @@ fun TuneRoot(vm: MainViewModel) {
                             search = search,
                             tasks = tasks,
                             librarySourceIds = librarySourceIds,
+                            playbackOf = playbackOf,
                             format = format,
                             onFormatChange = vm::setFormat,
                             onSearch = vm.search::search,
                             onClearSearch = vm.search::clear,
+                            onPreview = vm.preview::play,
                             onConvert = { url ->
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 vm.convert(url)
@@ -291,6 +306,8 @@ fun TuneRoot(vm: MainViewModel) {
                     onToggleFavorite = { current?.let(vm::toggleFavorite) },
                     onMore = { current?.let { showSongActions(it, null) } },
                     onSound = { overlay = Overlay.Sound },
+                    previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
+                    onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } },
                     artBackdrop = playerBackdrop
                 )
             }

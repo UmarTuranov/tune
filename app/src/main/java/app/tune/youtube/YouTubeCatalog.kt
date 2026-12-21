@@ -31,13 +31,20 @@ data class YouTubeTrack(
     val artist: String,
     val durationMs: Long
 ) {
-    val url: String get() = "https://www.youtube.com/watch?v=$videoId"
+    val url: String get() = urlOf(videoId)
 
     /** The 16:9 thumbnail: hqdefault has black bars that show in a square crop. */
     val thumbnailUrl: String get() = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
 
     val hasSongLength: Boolean get() = durationMs == 0L || durationMs in MIN_DURATION_MS..MAX_DURATION_MS
+
+    companion object {
+        fun urlOf(videoId: String) = "https://www.youtube.com/watch?v=$videoId"
+    }
 }
+
+/** A direct audio link and the headers it must be opened with. */
+class Stream(val url: String, val headers: Map<String, String>)
 
 /**------------------------------------------------------------------------------------------------
  * Catalog
@@ -64,6 +71,38 @@ class YouTubeCatalog(private val converter: Converter) {
             .map { it.toTrack() }
     }
 
+    /**
+     * A direct link to the song's audio for the player to stream, nothing saved. Links
+     * live about six hours; m4a first, as every Android decoder plays it. The link only
+     * opens with the headers of the client yt-dlp fetched it as, so they come along.
+     */
+    suspend fun stream(videoId: String): Stream {
+        converter.ensureEngine()
+        YoutubeDL.getInstance().destroyProcessById(STREAM_PROCESS)
+        return converter.withFastClient { args -> fetchStream(videoId, args) }
+    }
+
+    private suspend fun fetchStream(videoId: String, extractorArgs: String?): Stream {
+        val request = YoutubeDLRequest(YouTubeTrack.urlOf(videoId)).apply {
+            addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+            addOption("--no-playlist")
+            addOption("--cache-dir", converter.ytDlpCacheDir)
+            extractorArgs?.let { addOption("--extractor-args", it) }
+            addOption("--print", "%(url)s")
+            addOption("--print", "%(http_headers)j")
+        }
+        val output = withContext(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, STREAM_PROCESS).out }
+        val lines = output.lines().map { it.trim() }
+        val url = lines.first { it.startsWith("http") }
+        val headers = lines.firstOrNull { it.startsWith("{") }?.let(::parseHeaders).orEmpty()
+        return Stream(url, headers)
+    }
+
+    private fun parseHeaders(json: String): Map<String, String> {
+        val obj = JSONObject(json)
+        return obj.keys().asSequence().associateWith { obj.getString(it) }
+    }
+
     /** Cancelling the coroutine does not stop yt-dlp, which only exits when killed. */
     fun cancelSearch() {
         YoutubeDL.getInstance().destroyProcessById(SEARCH_PROCESS)
@@ -73,6 +112,7 @@ class YouTubeCatalog(private val converter: Converter) {
         converter.ensureEngine()
         val request = YoutubeDLRequest(url).apply {
             addOption("--flat-playlist")
+            addOption("--cache-dir", converter.ytDlpCacheDir)
             addOption("-J")
             addOption("--playlist-end", limit)
         }
@@ -104,5 +144,6 @@ class YouTubeCatalog(private val converter: Converter) {
 
     private companion object {
         const val SEARCH_PROCESS = "search"
+        const val STREAM_PROCESS = "stream"
     }
 }
