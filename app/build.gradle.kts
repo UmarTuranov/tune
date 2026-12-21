@@ -76,6 +76,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.crashlytics)
+    // Firebase pulls in an old Fragment; the permission request needs 1.3+.
+    implementation(libs.androidx.fragment)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

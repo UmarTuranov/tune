@@ -17,6 +17,7 @@ work = "2.11.2"
 junit = "4.13.2"
 youtubedl = "0.18.1"
 firebaseBom = "35.3.0"
+fragment = "1.9.2"
 googleServices = "4.6.0"
 crashlyticsPlugin = "3.0.8"
 
@@ -45,6 +46,7 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 youtubedl-library = { group = "io.github.junkfood02.youtubedl-android", name = "library", version.ref = "youtubedl" }
 youtubedl-ffmpeg = { group = "io.github.junkfood02.youtubedl-android", name = "ffmpeg", version.ref = "youtubedl" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-analytics = { group = "com.google.firebase", name = "firebase-analytics" }
 firebase-crashlytics = { group = "com.google.firebase", name = "firebase-crashlytics" }
