@@ -3,19 +3,15 @@ package app.tune.ui.player
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -62,11 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -81,7 +75,6 @@ import app.tune.ui.components.Grabber
 import app.tune.ui.components.Icon
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.formatDuration
-import app.tune.ui.components.placeholderBrush
 import app.tune.ui.components.pressable
 import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.glass.LiquidSlider
@@ -151,7 +144,8 @@ fun NowPlayingScreen(
                 }
             )
     ) {
-        BlurredArtwork(song, Modifier.layerBackdrop(artBackdrop))
+        val artColors by rememberArtworkColors(song.artworkPath, song.title)
+        ArtworkBackground(artColors, state.isPlaying, Modifier.layerBackdrop(artBackdrop))
 
         Column(
             Modifier
@@ -192,45 +186,6 @@ private fun LightSystemBarIcons() {
             controller?.isAppearanceLightStatusBars = !isDarkTheme
             controller?.isAppearanceLightNavigationBars = !isDarkTheme
         }
-    }
-}
-
-/** Huge, heavily blurred cover behind everything: the player takes the song's colors. */
-@Composable
-private fun BlurredArtwork(song: NowPlaying, modifier: Modifier) {
-    val blurred by rememberBlurredArtwork(song.artworkPath)
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(Color(0xFF1C1C1E))
-    ) {
-        Crossfade(blurred, animationSpec = tween(400), label = "backdrop") { image ->
-            if (image != null) {
-                Image(
-                    image,
-                    null,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.3f
-                            scaleY = 1.3f
-                        }
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(placeholderBrush(song.title))
-                )
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.32f))
-        )
     }
 }
 

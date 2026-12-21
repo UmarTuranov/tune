@@ -12,6 +12,7 @@ kyantShapes = "1.2.0"
 media3 = "1.9.0"
 room = "2.8.4"
 coil = "3.3.0"
+palette = "1.0.0"
 youtubedl = "0.18.1"
 
 [libraries]
@@ -34,6 +35,7 @@ room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+palette = { group = "androidx.palette", name = "palette-ktx", version.ref = "palette" }
 youtubedl-library = { group = "io.github.junkfood02.youtubedl-android", name = "library", version.ref = "youtubedl" }
 youtubedl-ffmpeg = { group = "io.github.junkfood02.youtubedl-android", name = "ffmpeg", version.ref = "youtubedl" }
 

@@ -121,8 +121,10 @@ private val placeholderGradients = listOf(
     listOf(Color(0xFFFA709A), Color(0xFFFEE140))
 )
 
-fun placeholderBrush(seed: String): Brush =
-    Brush.linearGradient(placeholderGradients[abs(seed.hashCode()) % placeholderGradients.size])
+fun placeholderColors(seed: String): List<Color> =
+    placeholderGradients[abs(seed.hashCode()) % placeholderGradients.size]
+
+fun placeholderBrush(seed: String): Brush = Brush.linearGradient(placeholderColors(seed))
 
 /** Square cover with continuous corners; falls back to a gradient with a note. */
 @Composable
