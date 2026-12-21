@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShare(intent)
             vm.updater.check()
+            handleInstall(intent)
         }
 
         setContent {
@@ -47,11 +48,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+        handleInstall(intent)
+    }
+
+    /** "Tap to install" on the update notification. */
+    private fun handleInstall(intent: Intent?) {
+        if (intent?.action == ACTION_INSTALL_UPDATE) vm.updater.installFromNotification()
     }
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         intent.getStringExtra(Intent.EXTRA_TEXT)?.let(vm::onSharedText)
+    }
+
+    companion object {
+        const val ACTION_INSTALL_UPDATE = "app.tune.action.INSTALL_UPDATE"
     }
 
     /** The media notification with playback controls needs this on Android 13+. */

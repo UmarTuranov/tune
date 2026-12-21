@@ -9,6 +9,7 @@ import app.tune.data.TuneDatabase
 import app.tune.player.PlayerController
 import app.tune.recommend.Recommender
 import app.tune.search.SongSearch
+import app.tune.update.UpdateNotifications
 import app.tune.update.Updater
 import app.tune.youtube.YouTubeCatalog
 import app.tune.youtube.YouTubePreview
@@ -31,10 +32,12 @@ class TuneApp : Application() {
     val recommender by lazy { Recommender(this, database.dao(), youTube, appScope) }
     val search by lazy { SongSearch(youTube, appScope) }
     val preview by lazy { YouTubePreview(youTube, player, appScope) }
-    val updater by lazy { Updater(this, appScope) }
+    val updateNotifications by lazy { UpdateNotifications(this) }
+    val updater by lazy { Updater(this, updateNotifications, appScope) }
 
     override fun onCreate() {
         super.onCreate()
+        AppVisibility.register(this)
         converter.warmUp()
         appScope.launch(Dispatchers.IO) { TitleCleanup.runOnce(this@TuneApp, database.dao()) }
     }

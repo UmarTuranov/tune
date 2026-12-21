@@ -1,6 +1,5 @@
 package app.tune.convert
 
-import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,6 +13,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkManager
 import app.tune.MainActivity
 import app.tune.R
+import app.tune.isAppVisible
 import java.util.UUID
 
 private const val PROGRESS_CHANNEL = "conversion_progress"
@@ -87,10 +87,4 @@ class ConversionNotifications(private val context: Context) {
         Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-
-    private fun isAppVisible(): Boolean {
-        val state = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(state)
-        return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-    }
 }

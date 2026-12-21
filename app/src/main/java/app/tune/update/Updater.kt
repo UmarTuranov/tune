@@ -9,10 +9,10 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import app.tune.BuildConfig
+import app.tune.isAppVisible
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,13 +56,14 @@ sealed interface UpdateState {
  */
 class Updater(
     private val context: Context,
+    private val notifications: UpdateNotifications,
     private val scope: CoroutineScope
 ) {
 
     private val updatesDir = File(context.cacheDir, "updates")
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-    private var downloadJob: Job? = null
     private var awaitingInstallPermission = false
+    private var installWhenReady = false
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -83,13 +84,21 @@ class Updater(
             val skipped = prefs.getString(KEY_SKIPPED, null) == release.version
             // A check on every launch must not wipe out a download in progress or its error.
             if (_state.value !is UpdateState.Idle) return@launch
-            if (force || !skipped) _state.value = UpdateState.Available(release)
+            // Downloaded in the background while the app was closed: straight to installing.
+            val apk = apkFile(release).takeIf { it.length() == release.apkSize }
+            when {
+                apk != null -> {
+                    _state.value = UpdateState.ReadyToInstall(release, apk)
+                    if (installWhenReady) install()
+                }
+                force || !skipped -> _state.value = UpdateState.Available(release)
+            }
         }
     }
 
     /** Hides the offer until the next launch. */
     fun later() {
-        downloadJob?.cancel()
+        UpdateWorker.cancel(context)
         _state.value = UpdateState.Idle
     }
 
@@ -97,7 +106,7 @@ class Updater(
     fun skip() {
         val release = (_state.value as? UpdateState.Available)?.release
         if (release != null) prefs.edit().putString(KEY_SKIPPED, release.version).apply()
-        downloadJob?.cancel()
+        UpdateWorker.cancel(context)
         _state.value = UpdateState.Idle
     }
 
@@ -107,26 +116,47 @@ class Updater(
             is UpdateState.Failed -> current.release
             else -> return
         }
-        downloadJob?.cancel()
-        downloadJob = scope.launch {
-            _state.value = UpdateState.Downloading(release, 0f)
-            val apk = try {
-                withContext(Dispatchers.IO) { downloadApk(release) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                Log.w(TAG, "Update download failed", error)
-                _state.value = UpdateState.Failed(release, "Не удалось скачать обновление. Проверьте интернет")
-                return@launch
-            }
-            _state.value = UpdateState.ReadyToInstall(release, apk)
-            install()
+        _state.value = UpdateState.Downloading(release, 0f)
+        notifications.dismiss()
+        UpdateWorker.enqueue(context, release)
+    }
+
+    /**
+     * The download itself, run by [UpdateWorker] so it survives leaving the app. Returns
+     * the APK, or null when it failed; installs right away if Tune is on screen.
+     */
+    suspend fun perform(release: Release): File? {
+        _state.value = UpdateState.Downloading(release, 0f)
+        val apk = try {
+            withContext(Dispatchers.IO) { downloadApk(release) }
+        } catch (error: CancellationException) {
+            // "Cancel" in the notification: the sheet should not stay stuck on downloading.
+            if (_state.value is UpdateState.Downloading) _state.value = UpdateState.Idle
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Update download failed", error)
+            _state.value = UpdateState.Failed(release, "Не удалось скачать обновление. Проверьте интернет")
+            return null
         }
+        _state.value = UpdateState.ReadyToInstall(release, apk)
+        // From the background Android would block the installer screen; the notification takes over.
+        if (isAppVisible()) withContext(Dispatchers.Main) { install() }
+        return apk
+    }
+
+    /**
+     * "Tap to install" on the notification. A cold start has no state yet, so the install
+     * waits for the launch [check] to find the downloaded APK.
+     */
+    fun installFromNotification() {
+        if (_state.value is UpdateState.ReadyToInstall) install() else installWhenReady = true
     }
 
     /** Opens the system installer; Android asks once to allow installs from this app. */
     fun install() {
         val apk = (_state.value as? UpdateState.ReadyToInstall)?.apk ?: return
+        installWhenReady = false
+        notifications.dismiss()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             val settings = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -175,7 +205,7 @@ class Updater(
      */
     private suspend fun downloadApk(release: Release): File {
         updatesDir.mkdirs()
-        val target = File(updatesDir, "tune-${release.version}.apk")
+        val target = apkFile(release)
         if (target.length() == release.apkSize) return target
 
         val partial = File(updatesDir, "${target.name}.part")
@@ -222,6 +252,8 @@ class Updater(
             }
         }
     }
+
+    private fun apkFile(release: Release) = File(updatesDir, "tune-${release.version}.apk")
 
     private fun clearOldDownloads() {
         updatesDir.listFiles()?.forEach { it.delete() }
