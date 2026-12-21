@@ -9,9 +9,11 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import app.tune.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -77,6 +81,8 @@ class Updater(
                 return@launch
             }
             val skipped = prefs.getString(KEY_SKIPPED, null) == release.version
+            // A check on every launch must not wipe out a download in progress or its error.
+            if (_state.value !is UpdateState.Idle) return@launch
             if (force || !skipped) _state.value = UpdateState.Available(release)
         }
     }
@@ -101,14 +107,20 @@ class Updater(
             is UpdateState.Failed -> current.release
             else -> return
         }
+        downloadJob?.cancel()
         downloadJob = scope.launch {
             _state.value = UpdateState.Downloading(release, 0f)
-            runCatching { withContext(Dispatchers.IO) { downloadApk(release) } }
-                .onSuccess { apk ->
-                    _state.value = UpdateState.ReadyToInstall(release, apk)
-                    install()
-                }
-                .onFailure { _state.value = UpdateState.Failed(release, "Не удалось скачать обновление") }
+            val apk = try {
+                withContext(Dispatchers.IO) { downloadApk(release) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Update download failed", error)
+                _state.value = UpdateState.Failed(release, "Не удалось скачать обновление. Проверьте интернет")
+                return@launch
+            }
+            _state.value = UpdateState.ReadyToInstall(release, apk)
+            install()
         }
     }
 
@@ -156,44 +168,70 @@ class Updater(
         )
     }
 
-    private fun downloadApk(release: Release): File {
+    /**
+     * A 66 MB file over a phone connection stalls now and then. An interrupted download
+     * resumes where it stopped (HTTP Range) and only gives up after a few tries in a row
+     * that brought no new bytes.
+     */
+    private suspend fun downloadApk(release: Release): File {
         updatesDir.mkdirs()
         val target = File(updatesDir, "tune-${release.version}.apk")
         if (target.length() == release.apkSize) return target
 
         val partial = File(updatesDir, "${target.name}.part")
-        openConnection(release.apkUrl).inputStream.use { input ->
-            partial.outputStream().use { output ->
+        if (partial.length() > release.apkSize) partial.delete()
+        var failedTries = 0
+        while (partial.length() < release.apkSize) {
+            val before = partial.length()
+            try {
+                appendFromServer(release, partial)
+            } catch (error: IOException) {
+                if (partial.length() > before) failedTries = 0
+                if (++failedTries >= MAX_FAILED_TRIES) throw error
+                Log.w(TAG, "Update download interrupted at ${partial.length()} bytes, resuming", error)
+                delay(RETRY_DELAY_MS * failedTries)
+            }
+        }
+        check(partial.length() == release.apkSize) { "Incomplete download" }
+        check(partial.renameTo(target)) { "Could not save the update" }
+        return target
+    }
+
+    private fun appendFromServer(release: Release, partial: File) {
+        val offset = partial.length()
+        val connection = openConnection(release.apkUrl, accept = "application/octet-stream")
+        if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+        // A server that ignores Range sends the whole file again: start over then.
+        val append = offset > 0 && connection.responseCode == HttpURLConnection.HTTP_PARTIAL
+        connection.inputStream.use { input ->
+            FileOutputStream(partial, append).use { output ->
                 val buffer = ByteArray(DEFAULT_BUFFER)
-                var copied = 0L
-                var lastReported = 0f
+                var copied = if (append) offset else 0L
+                var lastReported = -1f
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
                     output.write(buffer, 0, read)
                     copied += read
-                    val progress = copied.toFloat() / release.apkSize
+                    val progress = (copied.toFloat() / release.apkSize).coerceAtMost(1f)
                     if (progress - lastReported >= 0.01f) {
                         lastReported = progress
-                        _state.value = UpdateState.Downloading(release, progress.coerceAtMost(1f))
+                        _state.value = UpdateState.Downloading(release, progress)
                     }
                 }
             }
         }
-        check(partial.length() == release.apkSize) { "Incomplete download" }
-        partial.renameTo(target)
-        return target
     }
 
     private fun clearOldDownloads() {
         updatesDir.listFiles()?.forEach { it.delete() }
     }
 
-    private fun openConnection(url: String): HttpURLConnection =
+    private fun openConnection(url: String, accept: String = "application/vnd.github+json"): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
-            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Accept", accept)
             setRequestProperty("User-Agent", "Tune-Android")
         }
 
@@ -201,6 +239,8 @@ class Updater(
         const val TAG = "TuneUpdater"
         const val KEY_SKIPPED = "skipped_version"
         const val DEFAULT_BUFFER = 64 * 1024
+        const val MAX_FAILED_TRIES = 5
+        const val RETRY_DELAY_MS = 2_000L
     }
 }
 
