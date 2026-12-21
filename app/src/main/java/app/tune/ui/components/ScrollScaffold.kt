@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -29,15 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tune.ui.theme.TuneTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-
-/** Space the floating mini player and tab bar take at the bottom of every tab. */
-val BottomChromeHeight: Dp = 150.dp
 
 /**
  * List screen with an iOS large title that hands over to a small centered title
@@ -63,15 +60,20 @@ fun ScrollScaffold(
     }
     val edgeAlpha by animateFloatAsState(if (scrolled) 1f else 0f, tween(260), label = "edge")
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomChrome = LocalWindowLayout.current.bottomChrome
     // Toolbar glass samples only the list, never itself.
     val listBackdrop = rememberLayerBackdrop()
 
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // On wide screens the list keeps a readable width in the middle, yet scrolls from anywhere.
+        val side = ((maxWidth - ContentMaxWidth) / 2).coerceAtLeast(0.dp)
         LazyColumn(
             state = state,
             contentPadding = PaddingValues(
+                start = side,
+                end = side,
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 52.dp,
-                bottom = BottomChromeHeight + navBottom
+                bottom = bottomChrome + navBottom
             ),
             modifier = Modifier
                 .fillMaxSize()
@@ -110,6 +112,7 @@ fun ScrollScaffold(
             Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = side)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

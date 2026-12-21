@@ -169,6 +169,10 @@ class Converter(
             return
         }
 
+        // A run killed midway leaves its download and a half-converted file behind; yt-dlp
+        // would take those as done and fail. No song points at them, so start clean.
+        musicDir.listFiles { file -> file.name.startsWith("$sourceId.") }?.forEach { it.delete() }
+
         updateTask(task.id) { copy(stage = ConversionStage.Downloading(0f, -1)) }
         withFastClient { args -> download(task, args) }
 

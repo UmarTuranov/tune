@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -303,6 +305,9 @@ fun EmptyState(
     Column(
         modifier
             .fillMaxWidth()
+            // Phone-sized on any screen, so the message and button keep a short line.
+            .wrapContentWidth()
+            .widthIn(max = 440.dp)
             .padding(horizontal = 40.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

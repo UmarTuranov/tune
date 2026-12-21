@@ -16,15 +16,28 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
@@ -45,9 +58,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,13 +71,21 @@ import app.tune.player.PlayerState
 import app.tune.ui.components.GlassInputDialog
 import app.tune.ui.components.GlassSheet
 import app.tune.ui.components.Icon
+import app.tune.ui.components.LocalWindowLayout
+import app.tune.ui.components.SidePlayerSpace
+import app.tune.ui.components.SidePlayerWidth
+import app.tune.ui.components.SideRailSpace
+import app.tune.ui.components.WindowLayout
 import app.tune.ui.components.trackPlayback
 import app.tune.ui.components.trackStatus
 import app.tune.ui.glass.LiquidBottomTab
 import app.tune.ui.glass.LiquidBottomTabs
+import app.tune.ui.glass.LiquidSideRail
+import app.tune.ui.glass.RailItem
 import app.tune.ui.glass.LocalBackdropPreBlurred
 import app.tune.ui.glass.glass
 import app.tune.ui.player.MiniPlayer
+import app.tune.ui.player.NowPlayingPanel
 import app.tune.ui.player.NowPlayingScreen
 import app.tune.ui.player.SoundContent
 import app.tune.ui.screens.FAVORITES_ID
@@ -85,17 +107,23 @@ private const val TAB_FOR_YOU = 1
 private const val TAB_PLAYLISTS = 2
 private const val TAB_SEARCH = 3
 
-private data class TabItem(val title: String, val icon: ImageVector)
-
 private val Tabs = listOf(
-    TabItem("Медиатека", Icons.Rounded.LibraryMusic),
-    TabItem("Для тебя", Icons.Rounded.AutoAwesome),
-    TabItem("Плейлисты", Icons.AutoMirrored.Rounded.QueueMusic),
-    TabItem("Поиск", Icons.Rounded.Search)
+    RailItem("Медиатека", Icons.Rounded.LibraryMusic),
+    RailItem("Для тебя", Icons.Rounded.AutoAwesome),
+    RailItem("Плейлисты", Icons.AutoMirrored.Rounded.QueueMusic),
+    RailItem("Поиск", Icons.Rounded.Search)
 )
 
 @Composable
 fun TuneRoot(vm: MainViewModel) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = remember(maxWidth, maxHeight) { WindowLayout.of(maxWidth, maxHeight) }
+        CompositionLocalProvider(LocalWindowLayout provides layout) { TuneContent(vm) }
+    }
+}
+
+@Composable
+private fun TuneContent(vm: MainViewModel) {
     val colors = TuneTheme.colors
     val haptic = LocalHapticFeedback.current
 
@@ -139,6 +167,11 @@ fun TuneRoot(vm: MainViewModel) {
             toast = null
         }
     }
+    val focusManager = LocalFocusManager.current
+    // A search field keeps its keyboard up otherwise, right over the player.
+    LaunchedEffect(playerExpanded) {
+        if (playerExpanded) focusManager.clearFocus()
+    }
     LaunchedEffect(player.nowPlaying == null) {
         if (player.nowPlaying == null) playerExpanded = false
     }
@@ -162,6 +195,16 @@ fun TuneRoot(vm: MainViewModel) {
     val contentBackdrop = rememberLayerBackdrop()
     val sceneBackdrop = rememberLayerBackdrop()
     val playerBackdrop = rememberLayerBackdrop()
+    val layout = LocalWindowLayout.current
+    val isWide = layout.isWide
+    // Content clears the side rail, the side player, and the camera cutout of a phone lying sideways.
+    val cutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val railInset = PaddingValues(
+        start = cutout.calculateStartPadding(direction) + SideRailSpace,
+        end = cutout.calculateEndPadding(direction) + if (layout.hasSidePlayer) SidePlayerSpace else 0.dp
+    )
+    val currentSong = songs.firstOrNull { it.id == player.nowPlaying?.songId }
     val overPlayer = playerExpanded && player.nowPlaying != null
     val overlayBackdrop = if (overPlayer) playerBackdrop else sceneBackdrop
 
@@ -176,6 +219,7 @@ fun TuneRoot(vm: MainViewModel) {
                     .fillMaxSize()
                     .layerBackdrop(contentBackdrop)
                     .background(colors.background)
+                    .then(if (isWide) Modifier.padding(railInset) else Modifier)
             ) {
                 AnimatedContent(
                     targetState = openPlaylistId to tab,
@@ -271,31 +315,68 @@ fun TuneRoot(vm: MainViewModel) {
                 }
             }
 
-            BottomChrome(
-                selectedTab = selectedTab,
-                player = player,
-                backdrop = contentBackdrop,
-                onTabSelected = { index ->
-                    // The tab bar reports the tap and its own animation end; react once.
-                    if (index != tab) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    if (index != tab || openPlaylistId != null) openPlaylistId = null
-                    tab = index
-                },
-                onExpandPlayer = { playerExpanded = true },
-                onTogglePlay = vm.player::togglePlay,
-                onNext = vm.player::next,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            val onTabSelected = { index: Int ->
+                // The tab bar reports the tap and its own animation end; react once.
+                if (index != tab) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (index != tab || openPlaylistId != null) openPlaylistId = null
+                tab = index
+            }
+            if (isWide) {
+                WideChrome(
+                    selectedTab = tab,
+                    player = player,
+                    showMiniPlayer = !layout.hasSidePlayer,
+                    backdrop = contentBackdrop,
+                    onTabSelected = onTabSelected,
+                    onExpandPlayer = { playerExpanded = true },
+                    onTogglePlay = vm.player::togglePlay,
+                    onNext = vm.player::next
+                )
+                if (layout.hasSidePlayer) {
+                    NowPlayingPanel(
+                        state = player,
+                        isFavorite = currentSong?.isFavorite == true,
+                        onExpand = { playerExpanded = true },
+                        onTogglePlay = vm.player::togglePlay,
+                        onNext = vm.player::next,
+                        onPrevious = vm.player::previous,
+                        onSeek = vm.player::seekTo,
+                        onToggleShuffle = vm.player::toggleShuffle,
+                        onCycleRepeat = vm.player::cycleRepeat,
+                        onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
+                        onMore = { currentSong?.let { showSongActions(it, null) } },
+                        onSound = { overlay = Overlay.Sound },
+                        previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
+                        onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                            .padding(top = 12.dp, end = 12.dp, bottom = 12.dp)
+                            .width(SidePlayerWidth)
+                            .fillMaxHeight()
+                    )
+                }
+            } else {
+                BottomChrome(
+                    selectedTab = selectedTab,
+                    player = player,
+                    backdrop = contentBackdrop,
+                    onTabSelected = onTabSelected,
+                    onExpandPlayer = { playerExpanded = true },
+                    onTogglePlay = vm.player::togglePlay,
+                    onNext = vm.player::next,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
 
             AnimatedVisibility(
                 visible = playerExpanded && player.nowPlaying != null,
                 enter = slideInVertically(spring(0.85f, Spring.StiffnessMediumLow)) { it },
                 exit = slideOutVertically(spring(1f, Spring.StiffnessMedium)) { it }
             ) {
-                val current = songs.firstOrNull { it.id == player.nowPlaying?.songId }
                 NowPlayingScreen(
                     state = player,
-                    isFavorite = current?.isFavorite == true,
+                    isFavorite = currentSong?.isFavorite == true,
                     onDismiss = { playerExpanded = false },
                     onTogglePlay = vm.player::togglePlay,
                     onNext = vm.player::next,
@@ -303,8 +384,8 @@ fun TuneRoot(vm: MainViewModel) {
                     onSeek = vm.player::seekTo,
                     onToggleShuffle = vm.player::toggleShuffle,
                     onCycleRepeat = vm.player::cycleRepeat,
-                    onToggleFavorite = { current?.let(vm::toggleFavorite) },
-                    onMore = { current?.let { showSongActions(it, null) } },
+                    onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
+                    onMore = { currentSong?.let { showSongActions(it, null) } },
                     onSound = { overlay = Overlay.Sound },
                     previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
                     onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } },
@@ -406,6 +487,57 @@ private fun BottomChrome(
                     )
                 }
             }
+        }
+    }
+}
+
+/**------------------------------------------------------------------------------------------------
+ * Wide chrome: side rail + floating mini player (when there is no side player)
+ *-----------------------------------------------------------------------------------------------*/
+
+@Composable
+private fun WideChrome(
+    selectedTab: Int,
+    player: PlayerState,
+    showMiniPlayer: Boolean,
+    backdrop: Backdrop,
+    onTabSelected: (Int) -> Unit,
+    onExpandPlayer: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Not the keyboard: the rail stays put while typing a search.
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+    ) {
+        LiquidSideRail(
+            items = Tabs,
+            selectedIndex = selectedTab,
+            backdrop = backdrop,
+            onSelect = onTabSelected,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp)
+        )
+        AnimatedVisibility(
+            visible = showMiniPlayer && player.nowPlaying != null,
+            enter = slideInVertically(spring(0.7f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = SideRailSpace, end = 16.dp, bottom = 12.dp)
+        ) {
+            MiniPlayer(
+                state = player,
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .glass(backdrop),
+                onExpand = onExpandPlayer,
+                onTogglePlay = onTogglePlay,
+                onNext = onNext
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -27,11 +28,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -75,8 +77,10 @@ import androidx.media3.common.Player
 import app.tune.player.NowPlaying
 import app.tune.player.PlayerState
 import app.tune.ui.components.Artwork
+import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Grabber
 import app.tune.ui.components.Icon
+import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.ProgressRing
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.TrackStatus
@@ -156,19 +160,7 @@ fun NowPlayingScreen(
         val artColors by rememberArtworkColors(song.artworkPath, song.title)
         ArtworkBackground(artColors, state.isPlaying, Modifier.layerBackdrop(artBackdrop))
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(10.dp))
-            Grabber(color = Color.White.copy(alpha = 0.45f))
-            Spacer(Modifier.weight(0.6f))
-            BreathingArtwork(song, state.isPlaying)
-            Spacer(Modifier.weight(0.5f))
+        val titleRow = @Composable {
             TitleRow(song, artBackdrop) {
                 if (previewStatus != null) {
                     AddPreviewButton(previewStatus, artBackdrop, onAddPreview)
@@ -176,13 +168,142 @@ fun NowPlayingScreen(
                     SongButtons(isFavorite, artBackdrop, onToggleFavorite, onMore)
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            SeekBar(state, artBackdrop, onSeek)
-            Spacer(Modifier.weight(0.4f))
+        }
+        val seekBar = @Composable { SeekBar(state, artBackdrop, onSeek) }
+        val transport = @Composable {
             TransportControls(state.isPlaying, artBackdrop, onPrevious, onTogglePlay, onNext)
-            Spacer(Modifier.weight(0.5f))
+        }
+        val modeRow = @Composable { ModeRow(state, artBackdrop, onToggleShuffle, onSound, onCycleRepeat) }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Grabber(color = Color.White.copy(alpha = 0.45f))
+            val layout = LocalWindowLayout.current
+            if (layout.isWide && layout.isLandscape) {
+                // Tablets and car screens lying wide: cover on the left, controls on the right.
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(56.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Both halves lean to the middle, so a very wide screen leaves no gap between them.
+                    BreathingArtwork(song, state.isPlaying, Modifier.weight(1f), Alignment.CenterEnd)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Column(Modifier.widthIn(max = 520.dp)) {
+                            titleRow()
+                            Spacer(Modifier.height(22.dp))
+                            seekBar()
+                            Spacer(Modifier.height(28.dp))
+                            transport()
+                            Spacer(Modifier.height(28.dp))
+                            modeRow()
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .widthIn(max = 560.dp)
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(Modifier.weight(0.6f))
+                    BreathingArtwork(song, state.isPlaying)
+                    Spacer(Modifier.weight(0.5f))
+                    titleRow()
+                    Spacer(Modifier.height(22.dp))
+                    seekBar()
+                    Spacer(Modifier.weight(0.4f))
+                    transport()
+                    Spacer(Modifier.weight(0.5f))
+                    modeRow()
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
+    }
+}
+
+/**------------------------------------------------------------------------------------------------
+ * Side panel player (wide screens)
+ *-----------------------------------------------------------------------------------------------*/
+
+/**
+ * The player as a card beside the content on tablets and car screens, in the space a phone
+ * spends on the mini player. It stays while nothing plays, so the first song does not shift
+ * the layout. Tapping the cover opens the full-screen player.
+ */
+@Composable
+fun NowPlayingPanel(
+    state: PlayerState,
+    isFavorite: Boolean,
+    onExpand: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMore: () -> Unit,
+    onSound: () -> Unit,
+    modifier: Modifier = Modifier,
+    previewStatus: TrackStatus? = null,
+    onAddPreview: () -> Unit = {}
+) {
+    val song = state.nowPlaying
+    if (song == null) {
+        Box(
+            modifier
+                .clip(RoundedRectangle(34.dp))
+                .background(TuneTheme.colors.fill),
+            contentAlignment = Alignment.Center
+        ) {
+            EmptyState(Icons.Rounded.MusicNote, "Ничего не играет", "Включите песню, и она появится здесь")
+        }
+        return
+    }
+    val artBackdrop = rememberLayerBackdrop()
+    val artColors by rememberArtworkColors(song.artworkPath, song.title)
+
+    Box(modifier.clip(RoundedRectangle(34.dp))) {
+        ArtworkBackground(artColors, state.isPlaying, Modifier.layerBackdrop(artBackdrop))
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            BreathingArtwork(
+                song,
+                state.isPlaying,
+                Modifier
+                    .weight(1f)
+                    .pressable(onClick = onExpand, pressedScale = 0.97f)
+            )
+            Spacer(Modifier.height(20.dp))
+            TitleRow(song, artBackdrop) {
+                if (previewStatus != null) {
+                    AddPreviewButton(previewStatus, artBackdrop, onAddPreview)
+                } else {
+                    SongButtons(isFavorite, artBackdrop, onToggleFavorite, onMore)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            SeekBar(state, artBackdrop, onSeek)
+            Spacer(Modifier.height(12.dp))
+            TransportControls(state.isPlaying, artBackdrop, onPrevious, onTogglePlay, onNext)
+            Spacer(Modifier.height(12.dp))
             ModeRow(state, artBackdrop, onToggleShuffle, onSound, onCycleRepeat)
-            Spacer(Modifier.height(18.dp))
         }
     }
 }
@@ -206,14 +327,20 @@ private fun LightSystemBarIcons() {
 
 /** The cover shrinks back when paused and springs forward on play, like on iPhone. */
 @Composable
-private fun BreathingArtwork(song: NowPlaying, isPlaying: Boolean) {
+private fun BreathingArtwork(
+    song: NowPlaying,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+    alignment: Alignment = Alignment.Center
+) {
     val scale by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.84f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
         label = "art-scale"
     )
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val side = maxWidth
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = alignment) {
+        // As wide as it can be, unless the screen is short: then as tall.
+        val side = if (constraints.hasBoundedHeight) minOf(maxWidth, maxHeight) else maxWidth
         AnimatedContent(
             targetState = song,
             transitionSpec = {

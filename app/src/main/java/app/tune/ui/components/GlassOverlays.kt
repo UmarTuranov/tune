@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -81,6 +82,8 @@ fun GlassSheet(
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(8.dp)
+                    // A sheet across a whole tablet or car screen reads poorly; keep it phone-wide.
+                    .widthIn(max = 520.dp)
                     .glass(backdrop, shape = { RoundedRectangle(34.dp) }, tint = TuneTheme.colors.card.copy(alpha = 0.72f))
                     .fillMaxWidth()
                     .padding(vertical = 10.dp),

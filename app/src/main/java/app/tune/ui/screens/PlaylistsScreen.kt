@@ -30,6 +30,7 @@ import app.tune.data.PlaylistSummary
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.Icon
 import app.tune.ui.components.LargeTitle
+import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.placeholderBrush
@@ -62,6 +63,8 @@ fun PlaylistsScreen(
         playlists.forEach { add(Tile.Item(it)) }
     }
 
+    val columns = LocalWindowLayout.current.playlistColumns
+
     ScrollScaffold(
         title = "Плейлисты",
         actions = { listBackdrop ->
@@ -72,7 +75,7 @@ fun PlaylistsScreen(
     ) {
         item(key = "title") { LargeTitle("Плейлисты") }
 
-        items(tiles.chunked(2), key = { row -> row.joinToString { it.key() } }) { row ->
+        items(tiles.chunked(columns), key = { row -> row.joinToString { it.key() } }) { row ->
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -96,7 +99,7 @@ fun PlaylistsScreen(
                         }
                     }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
