@@ -7,12 +7,12 @@ Liquid Glass, написан на Kotlin и Jetpack Compose. Работает н
 
 ## Скачать
 
-Последняя версия: **[Tune 1.3.5](https://github.com/UmarTuranov/tune/releases/tag/v1.3.5)**
+Последняя версия: **[Tune 1.3.6](https://github.com/UmarTuranov/tune/releases/tag/v1.3.6)**
 
 | Файл | Для каких устройств |
 |---|---|
-| [tune-1.3.5-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.5/tune-1.3.5-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
-| [tune-1.3.5-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.5/tune-1.3.5-armeabi-v7a.apk) | старые 32-битные устройства |
+| [tune-1.3.6-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.6/tune-1.3.6-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
+| [tune-1.3.6-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.3.6/tune-1.3.6-armeabi-v7a.apk) | старые 32-битные устройства |
 
 Все версии лежат на странице [Releases](https://github.com/UmarTuranov/tune/releases).
 Нужен Android 8.0 или новее, а эффект стекла работает с Android 12.

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "918815149547",
+    "project_id": "tune-music-app",
+    "storage_bucket": "tune-music-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:918815149547:android:1792c5188ee3179bbc9dae",
+        "android_client_info": {
+          "package_name": "app.tune"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAwWDBmN5i-xuhuFWwSAEDDldw76jMwDLM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
