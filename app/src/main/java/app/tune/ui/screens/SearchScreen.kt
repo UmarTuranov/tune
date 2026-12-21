@@ -619,6 +619,6 @@ private fun TaskAction(stage: ConversionStage, onCancel: () -> Unit, onDismiss: 
             .background(if (filled) colors.accent else colors.fill),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, tint = if (filled) Color.White else colors.secondaryLabel, size = 20.dp)
+        Icon(icon, description, tint = if (filled) colors.onAccent else colors.secondaryLabel, size = 20.dp)
     }
 }

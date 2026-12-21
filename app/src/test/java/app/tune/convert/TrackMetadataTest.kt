@@ -109,4 +109,16 @@ class TrackMetadataTest {
             TrackMetadata.tidy("Stayin' Alive", "Bee Gees")
         )
     }
+
+    @Test
+    fun `channel tells which half is the artist`() {
+        assertEquals(
+            TrackMetadata("Numb", "Linkin Park"),
+            parsed("Numb [Official Music Video] - Linkin Park", "Linkin Park")
+        )
+        assertEquals(
+            TrackMetadata("Numb", "Linkin Park"),
+            parsed("Linkin Park - Numb (Official Video)", "Linkin Park")
+        )
+    }
 }

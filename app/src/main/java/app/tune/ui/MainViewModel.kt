@@ -106,14 +106,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun convert(url: String) = converter.convert(url.trim(), _format.value)
 
-    /** Grows with every link from the share sheet; the UI jumps to the converter on each. */
-    private val _sharedLinkEvents = MutableStateFlow(0)
-    val sharedLinkEvents: StateFlow<Int> = _sharedLinkEvents.asStateFlow()
+    /**
+     * A shared link waits here until the UI has switched to Search, so a recreated screen
+     * (theme change, rotation) does not jump there again.
+     */
+    private val _pendingShare = MutableStateFlow(false)
+    val pendingShare: StateFlow<Boolean> = _pendingShare.asStateFlow()
+
+    fun onShareShown() {
+        _pendingShare.value = false
+    }
 
     fun onSharedText(text: String) {
         val url = extractUrl(text) ?: return
         convert(url)
-        _sharedLinkEvents.value++
+        _pendingShare.value = true
     }
 
     private fun io(block: suspend () -> Unit) {

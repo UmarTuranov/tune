@@ -84,7 +84,7 @@ fun LiquidSideRail(
 @Composable
 private fun RailTab(item: RailItem, selected: Boolean, onClick: () -> Unit) {
     val colors = TuneTheme.colors
-    val tint by animateColorAsState(if (selected) colors.accent else colors.label, label = "rail-tint")
+    val tint by animateColorAsState(if (selected) colors.accent else colors.secondaryLabel, label = "rail-tint")
     Column(
         Modifier
             .size(ItemWidth, ItemHeight)

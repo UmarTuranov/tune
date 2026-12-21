@@ -51,7 +51,6 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -133,11 +132,14 @@ fun LiquidBottomTabs(
                 }
         }
         LaunchedEffect(dampedDragAnimation) {
+            // Compare with the real state instead of skipping the first value: a tab changed right
+            // after creation (a share link reopening Search) must still move the pill.
             snapshotFlow { currentIndex }
-                .drop(1)
                 .collectLatest { index ->
-                    dampedDragAnimation.animateToValue(index.toFloat())
-                    onTabSelected(index)
+                    if (dampedDragAnimation.targetValue != index.toFloat()) {
+                        dampedDragAnimation.animateToValue(index.toFloat())
+                    }
+                    if (index != selectedTabIndex()) onTabSelected(index)
                 }
         }
 

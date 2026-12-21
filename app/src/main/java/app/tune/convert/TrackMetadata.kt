@@ -46,7 +46,7 @@ data class TrackMetadata(val title: String, val artist: String) {
         fun parse(rawTitle: String, uploader: String?): TrackMetadata {
             val text = stripNoise(rawTitle)
             val channel = cleanArtist(uploader.orEmpty())
-            return splitArtist(text) ?: TrackMetadata(
+            return splitArtist(text)?.orderedBy(channel) ?: TrackMetadata(
                 title = text.collapseSpaces().ifBlank { rawTitle.trim() },
                 artist = channel.ifBlank { UNKNOWN_ARTIST }
             )
@@ -91,6 +91,14 @@ data class TrackMetadata(val title: String, val artist: String) {
             }
             return null
         }
+
+        /** "Numb - Linkin Park" on the Linkin Park channel: the channel tells which half is the artist. */
+        private fun TrackMetadata.orderedBy(channel: String): TrackMetadata =
+            if (sameArtist(title, channel) && !sameArtist(artist, channel)) {
+                TrackMetadata(title = artist, artist = title)
+            } else {
+                this
+            }
 
         private fun pair(artist: String, title: String): TrackMetadata? {
             val cleanArtist = artist.collapseSpaces()

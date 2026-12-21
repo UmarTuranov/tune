@@ -199,7 +199,7 @@ private fun StatusBadge(status: TrackStatus, onAdd: () -> Unit) {
                     Icon(
                         if (current == TrackStatus.Failed) Icons.Rounded.Refresh else Icons.Rounded.Add,
                         "Добавить в медиатеку",
-                        tint = Color.White,
+                        tint = if (current == TrackStatus.Failed) Color.White else colors.onAccent,
                         size = 20.dp
                     )
                 }

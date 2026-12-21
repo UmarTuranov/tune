@@ -164,7 +164,7 @@ private fun PresetChips(equalizer: EqualizerState, onPick: (EqualizerPreset) -> 
 private fun PresetChip(title: String, selected: Boolean, onClick: () -> Unit) {
     val colors = TuneTheme.colors
     val background by animateColorAsState(if (selected) colors.accent else colors.fill, label = "chip")
-    val text by animateColorAsState(if (selected) Color.White else colors.label, label = "chip-text")
+    val text by animateColorAsState(if (selected) colors.onAccent else colors.label, label = "chip-text")
     Box(
         Modifier
             .pressable(onClick = onClick, pressedScale = 0.92f)

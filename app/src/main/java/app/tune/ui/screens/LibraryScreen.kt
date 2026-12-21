@@ -1,12 +1,17 @@
 package app.tune.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -14,20 +19,24 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.tune.data.Song
 import app.tune.player.PlayerState
+import app.tune.recommend.Mix
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
 import app.tune.ui.components.LargeTitle
+import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SearchField
-import app.tune.ui.components.SingleLine
-import app.tune.ui.components.SoftButton
+import app.tune.ui.components.SectionTitle
 import app.tune.ui.components.SongRow
-import app.tune.ui.components.songCountLabel
+import app.tune.ui.components.pressable
 import app.tune.ui.glass.LiquidIconButton
 import app.tune.ui.theme.TuneTheme
 
@@ -37,12 +46,16 @@ fun LibraryScreen(
     totalCount: Int,
     query: String,
     player: PlayerState,
+    stationCovers: List<String>,
+    mixes: List<Mix>,
     onQueryChange: (String) -> Unit,
     onPlay: (queue: List<Song>, index: Int, shuffle: Boolean) -> Unit,
+    onPlayStation: () -> Unit,
     onSongMore: (Song) -> Unit,
     onAddClick: () -> Unit
 ) {
     val colors = TuneTheme.colors
+    val isWide = LocalWindowLayout.current.isWide
     ScrollScaffold(
         title = "Медиатека",
         actions = { listBackdrop ->
@@ -71,39 +84,50 @@ fun LibraryScreen(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = "Поиск в медиатеке",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)
             )
         }
 
-        item(key = "actions") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SoftButton(
-                    "Слушать",
-                    Icons.Rounded.PlayArrow,
-                    onClick = { onPlay(songs, 0, false) },
-                    enabled = songs.isNotEmpty(),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftButton(
-                    "Перемешать",
-                    Icons.Rounded.Shuffle,
-                    onClick = { onPlay(songs, 0, true) },
-                    enabled = songs.isNotEmpty(),
-                    modifier = Modifier.weight(1f)
-                )
+        if (query.isBlank()) {
+            if (isWide && mixes.isNotEmpty()) {
+                // Wide screens: the station and the mixes share one row instead of leaving gaps.
+                item(key = "mixes-title") { SectionTitle("Слушать сейчас") }
+                item(key = "station-row") {
+                    Row(Modifier.fillMaxWidth()) {
+                        StationCard(
+                            covers = stationCovers,
+                            songCount = totalCount,
+                            onPlay = onPlayStation,
+                            height = MixCardHeight,
+                            modifier = Modifier
+                                .padding(start = 16.dp)
+                                .weight(0.42f)
+                        )
+                        Box(Modifier.weight(0.58f)) { Mixes(mixes, onPlay) }
+                    }
+                }
+            } else {
+                item(key = "station") {
+                    StationCard(
+                        covers = stationCovers,
+                        songCount = totalCount,
+                        onPlay = onPlayStation,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+                if (mixes.isNotEmpty()) {
+                    item(key = "mixes-title") { SectionTitle("Миксы") }
+                    item(key = "mixes") { Mixes(mixes, onPlay) }
+                }
             }
         }
 
-        item(key = "count") {
-            SingleLine(
-                if (query.isBlank()) songCountLabel(totalCount) else "Найдено: ${songs.size}",
-                TuneTheme.type.footnote.copy(color = colors.secondaryLabel),
-                modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp)
+        item(key = "songs-header") {
+            SongsHeader(
+                title = if (query.isBlank()) "Все песни" else "Найдено",
+                count = songs.size,
+                onPlay = { onPlay(songs, 0, false) },
+                onShuffle = { onPlay(songs, 0, true) }
             )
         }
 
@@ -126,5 +150,51 @@ fun LibraryScreen(
         }
 
         item(key = "bottom") { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun Mixes(mixes: List<Mix>, onPlay: (List<Song>, Int, Boolean) -> Unit) {
+    MixShelf(
+        mixes = mixes,
+        onClick = { onPlay(it.songs, 0, false) },
+        action = { mix -> MixButton(play = true) { onPlay(mix.songs, 0, false) } }
+    )
+}
+
+/** Section title with the song count and compact play and shuffle buttons on the right. */
+@Composable
+private fun SongsHeader(title: String, count: Int, onPlay: () -> Unit, onShuffle: () -> Unit) {
+    val colors = TuneTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicText(title, style = TuneTheme.type.title3.copy(color = colors.label))
+        Spacer(Modifier.width(8.dp))
+        BasicText("$count", style = TuneTheme.type.title3.copy(color = colors.tertiaryLabel))
+        Spacer(Modifier.weight(1f))
+        if (count > 0) {
+            HeaderButton(Icons.Rounded.Shuffle, "Перемешать", onShuffle)
+            Spacer(Modifier.width(10.dp))
+            HeaderButton(Icons.Rounded.PlayArrow, "Слушать по порядку", onPlay)
+        }
+    }
+}
+
+@Composable
+private fun HeaderButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    val colors = TuneTheme.colors
+    Box(
+        Modifier
+            .size(38.dp)
+            .pressable(onClick = onClick)
+            .clip(CircleShape)
+            .background(colors.fill),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, description, tint = colors.accent, size = 22.dp)
     }
 }

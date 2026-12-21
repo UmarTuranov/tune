@@ -27,16 +27,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.tune.data.PlaylistSummary
+import app.tune.recommend.Mix
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.Icon
 import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.ScrollScaffold
+import app.tune.ui.components.SectionTitle
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.placeholderBrush
 import app.tune.ui.components.pressable
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.glass.LiquidIconButton
+import app.tune.ui.theme.Graphite
+import app.tune.ui.theme.GraphiteDeep
+import app.tune.ui.theme.GraphiteLight
 import app.tune.ui.theme.TuneTheme
 import com.kyant.shapes.RoundedRectangle
 
@@ -53,8 +58,11 @@ private sealed interface Tile {
 fun PlaylistsScreen(
     playlists: List<PlaylistSummary>,
     favoritesCount: Int,
+    ideas: List<Mix>,
     onOpen: (Long) -> Unit,
-    onCreate: () -> Unit
+    onCreate: () -> Unit,
+    onPlayIdea: (Mix) -> Unit,
+    onSaveIdea: (Mix) -> Unit
 ) {
     val colors = TuneTheme.colors
     val tiles = buildList {
@@ -100,6 +108,39 @@ fun PlaylistsScreen(
                     }
                 }
                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+
+        if (ideas.isNotEmpty()) {
+            item(key = "ideas-title") { SectionTitle("Можно создать") }
+            if (columns > 2) {
+                // Wide screens: the same grid as the playlists, so the row is not half empty.
+                items(ideas.chunked(columns), key = { row -> row.joinToString { it.key } }) { row ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        row.forEach { idea ->
+                            MixCard(
+                                idea,
+                                onClick = { onPlayIdea(idea) },
+                                action = { MixButton(play = false) { onSaveIdea(idea) } },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+                item(key = "ideas") {
+                    MixShelf(
+                        mixes = ideas,
+                        onClick = onPlayIdea,
+                        action = { idea -> MixButton(play = false) { onSaveIdea(idea) } }
+                    )
+                }
             }
         }
     }
@@ -159,7 +200,7 @@ fun FavoritesCover(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(RoundedRectangle(14.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFFF5E87), Color(0xFFFF2D55), Color(0xFFB4005A)))),
+            .background(Brush.linearGradient(listOf(GraphiteLight, Graphite, GraphiteDeep))),
         contentAlignment = Alignment.Center
     ) {
         Icon(Icons.Rounded.Favorite, null, tint = Color.White, size = 56.dp)

@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
+import app.tune.recommend.Mixes
 import app.tune.ui.components.GlassInputDialog
 import app.tune.ui.components.GlassSheet
 import app.tune.ui.components.Icon
@@ -76,6 +77,7 @@ import app.tune.ui.components.SidePlayerSpace
 import app.tune.ui.components.SidePlayerWidth
 import app.tune.ui.components.SideRailSpace
 import app.tune.ui.components.WindowLayout
+import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.trackPlayback
 import app.tune.ui.components.trackStatus
 import app.tune.ui.glass.LiquidBottomTab
@@ -134,7 +136,7 @@ private fun TuneContent(vm: MainViewModel) {
     val tasks by vm.converter.tasks.collectAsStateWithLifecycle()
     val format by vm.format.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
-    val sharedLinks by vm.sharedLinkEvents.collectAsStateWithLifecycle()
+    val pendingShare by vm.pendingShare.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val recommendations by vm.recommender.state.collectAsStateWithLifecycle()
     val search by vm.search.state.collectAsStateWithLifecycle()
@@ -153,11 +155,12 @@ private fun TuneContent(vm: MainViewModel) {
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(sharedLinks) {
-        if (sharedLinks > 0) {
+    LaunchedEffect(pendingShare) {
+        if (pendingShare) {
             openPlaylistId = null
             playerExpanded = false
             tab = TAB_SEARCH
+            vm.onShareShown()
         }
     }
     LaunchedEffect(Unit) { vm.preview.errors.collect { toast = it } }
@@ -185,6 +188,13 @@ private fun TuneContent(vm: MainViewModel) {
     val playSaved: (String) -> Unit = { videoId ->
         val index = songs.indexOfFirst { it.sourceId == videoId }
         if (index >= 0) play(songs, index, false)
+    }
+    val mixes = remember(songs) { Mixes.build(songs, System.currentTimeMillis()) }
+    val stationCovers = remember(songs) {
+        songs.sortedByDescending { it.playCount + if (it.isFavorite) 5 else 0 }.mapNotNull { it.artworkPath }.take(3)
+    }
+    val playlistIdeas = remember(songs, playlists) {
+        Mixes.playlistIdeas(songs, playlists.map { it.playlist.name }, System.currentTimeMillis())
     }
     val showSongActions: (Song, Long?) -> Unit = { song, playlistId -> overlay = Overlay.SongActions(song, playlistId) }
 
@@ -262,8 +272,14 @@ private fun TuneContent(vm: MainViewModel) {
                             totalCount = songs.size,
                             query = query,
                             player = player,
+                            stationCovers = stationCovers,
+                            mixes = mixes,
                             onQueryChange = vm::setQuery,
                             onPlay = play,
+                            onPlayStation = {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                play(Mixes.station(songs, System.currentTimeMillis()), 0, false)
+                            },
                             onSongMore = { showSongActions(it, null) },
                             onAddClick = { tab = TAB_SEARCH }
                         )
@@ -284,8 +300,15 @@ private fun TuneContent(vm: MainViewModel) {
                         currentTab == TAB_PLAYLISTS -> PlaylistsScreen(
                             playlists = playlists,
                             favoritesCount = songs.count { it.isFavorite },
+                            ideas = playlistIdeas,
                             onOpen = { openPlaylistId = it },
-                            onCreate = { overlay = Overlay.NewPlaylist(emptyList()) }
+                            onCreate = { overlay = Overlay.NewPlaylist(emptyList()) },
+                            onPlayIdea = { play(it.songs, 0, false) },
+                            onSaveIdea = { idea ->
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                vm.createPlaylist(idea.title, idea.songs.map { it.id })
+                                toast = "Плейлист «${idea.title}» создан"
+                            }
                         )
                         else -> SearchScreen(
                             search = search,
@@ -316,7 +339,6 @@ private fun TuneContent(vm: MainViewModel) {
             }
 
             val onTabSelected = { index: Int ->
-                // The tab bar reports the tap and its own animation end; react once.
                 if (index != tab) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 if (index != tab || openPlaylistId != null) openPlaylistId = null
                 tab = index
@@ -480,10 +502,11 @@ private fun BottomChrome(
         ) {
             Tabs.forEachIndexed { index, item ->
                 LiquidBottomTab(onClick = { onTabSelected(index) }) {
-                    Icon(item.icon, item.title, tint = colors.label, size = 26.dp)
+                    // Unselected tabs are grey; the glass layer repaints the selected one in the accent.
+                    Icon(item.icon, item.title, tint = colors.secondaryLabel, size = 26.dp)
                     BasicText(
                         item.title,
-                        style = TuneTheme.type.caption.copy(color = colors.label, fontSize = 10.sp)
+                        style = TuneTheme.type.caption.copy(color = colors.secondaryLabel, fontSize = 10.sp)
                     )
                 }
             }
@@ -648,6 +671,7 @@ private data class DialogSpec(
     val initialValue: String,
     val confirmText: String,
     val secondField: Pair<String, String>? = null,
+    val suggestions: List<String> = emptyList(),
     val onConfirm: (String, String?) -> Unit
 )
 
@@ -666,9 +690,30 @@ private fun InputDialogs(
     if (isDialog) lastDialog = overlay
 
     val spec = when (val dialog = lastDialog) {
-        is Overlay.NewPlaylist -> DialogSpec("Новый плейлист", "Придумайте название", "", "Создать") { name, _ ->
-            vm.createPlaylist(name, dialog.songIds)
-            onToast(if (dialog.songIds.isEmpty()) "Плейлист создан" else "Добавлено в «${name.trim()}»")
+        is Overlay.NewPlaylist -> {
+            val existing = vm.playlists.value.map { it.playlist.name }
+            val now = System.currentTimeMillis()
+            val ideas = Mixes.playlistIdeas(vm.songs.value, existing, now)
+            DialogSpec(
+                title = "Новый плейлист",
+                message = "Придумайте название или выберите готовое",
+                initialValue = "",
+                confirmText = "Создать",
+                suggestions = Mixes.nameIdeas(vm.songs.value, existing, now)
+            ) { name, _ ->
+                // A picked mix name brings its songs along, unless songs were already chosen.
+                val songIds = dialog.songIds.ifEmpty {
+                    ideas.firstOrNull { it.title == name.trim() }?.songs?.map { it.id }.orEmpty()
+                }
+                vm.createPlaylist(name, songIds)
+                onToast(
+                    when {
+                        dialog.songIds.isNotEmpty() -> "Добавлено в «${name.trim()}»"
+                        songIds.isNotEmpty() -> "Плейлист создан: ${songCountLabel(songIds.size)}"
+                        else -> "Плейлист создан"
+                    }
+                )
+            }
         }
         is Overlay.RenamePlaylist -> DialogSpec("Переименовать", null, dialog.name, "Готово") { name, _ ->
             vm.renamePlaylist(dialog.id, name)
@@ -696,6 +741,7 @@ private fun InputDialogs(
             placeholder = "Название",
             confirmText = spec.confirmText,
             secondField = spec.secondField,
+            suggestions = spec.suggestions,
             onConfirm = { first, second ->
                 spec.onConfirm(first, second)
                 dismiss()

@@ -2,6 +2,7 @@ package app.tune.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -165,7 +167,8 @@ fun GlassInputDialog(
     confirmText: String,
     onConfirm: (first: String, second: String?) -> Unit,
     onDismiss: () -> Unit,
-    secondField: Pair<String, String>? = null
+    secondField: Pair<String, String>? = null,
+    suggestions: List<String> = emptyList()
 ) {
     // Starts hidden so a freshly shown dialog still animates in.
     val transition = remember { MutableTransitionState(false) }
@@ -182,7 +185,10 @@ fun GlassInputDialog(
             enter = scaleIn(spring(0.7f, Spring.StiffnessMedium), initialScale = 1.15f) + fadeIn(tween(160)),
             exit = scaleOut(tween(160), targetScale = 0.95f) + fadeOut(tween(160))
         ) {
-            DialogCard(backdrop, title, message, initialValue, placeholder, confirmText, secondField, onDismiss, onConfirm)
+            DialogCard(
+                backdrop, title, message, initialValue, placeholder, confirmText,
+                secondField, suggestions, onDismiss, onConfirm
+            )
         }
     }
     if (visible) BackHandler(onBack = onDismiss)
@@ -197,6 +203,7 @@ private fun DialogCard(
     placeholder: String,
     confirmText: String,
     secondField: Pair<String, String>?,
+    suggestions: List<String>,
     onDismiss: () -> Unit,
     onConfirm: (String, String?) -> Unit
 ) {
@@ -235,6 +242,12 @@ private fun DialogCard(
                     .focusRequester(focus)
             )
         }
+        if (suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            NameSuggestions(suggestions, selected = first.text.trim()) { name ->
+                first = TextFieldValue(name, TextRange(name.length))
+            }
+        }
         if (secondField != null) {
             Spacer(Modifier.height(8.dp))
             DialogField(second.isEmpty(), secondField.first) {
@@ -259,6 +272,32 @@ private fun DialogCard(
             ) {
                 onConfirm(first.text, secondField?.let { second })
             }
+        }
+    }
+}
+
+/** Ready names the user can tap instead of typing. */
+@Composable
+private fun NameSuggestions(names: List<String>, selected: String, onPick: (String) -> Unit) {
+    val colors = TuneTheme.colors
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        names.forEach { name ->
+            val isSelected = name == selected
+            val background by animateColorAsState(if (isSelected) colors.accent else colors.fill, label = "chip")
+            val text by animateColorAsState(if (isSelected) colors.onAccent else colors.label, label = "chipText")
+            BasicText(
+                name,
+                style = TuneTheme.type.subheadline.copy(color = text),
+                modifier = Modifier
+                    .pressable(onClick = { onPick(name) })
+                    .clip(Capsule())
+                    .background(background)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
         }
     }
 }
@@ -299,7 +338,7 @@ private fun DialogButton(
         BasicText(
             text,
             style = TuneTheme.type.body.copy(
-                color = if (filled) Color.White else colors.label,
+                color = if (filled) colors.onAccent else colors.label,
                 fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal
             )
         )

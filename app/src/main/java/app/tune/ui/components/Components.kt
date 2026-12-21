@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.tune.ui.theme.GraphiteDeep
+import app.tune.ui.theme.GraphiteLight
 import app.tune.ui.theme.TuneTheme
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
@@ -285,7 +287,7 @@ fun PrimaryButton(
             .background(colors.accent),
         contentAlignment = Alignment.Center
     ) {
-        BasicText(text, style = TuneTheme.type.headline.copy(color = Color.White))
+        BasicText(text, style = TuneTheme.type.headline.copy(color = colors.onAccent))
     }
 }
 
@@ -315,7 +317,7 @@ fun EmptyState(
             Modifier
                 .size(72.dp)
                 .clip(RoundedRectangle(22.dp))
-                .background(placeholderBrush(title)),
+                .background(Brush.linearGradient(listOf(GraphiteLight, GraphiteDeep))),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, null, tint = Color.White, size = 36.dp)

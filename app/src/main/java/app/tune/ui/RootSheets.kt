@@ -185,7 +185,7 @@ fun AddSongsContent(songs: List<Song>, existing: Set<Long>, onDone: (List<Long>)
                 .background(colors.accent)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            BasicText("Готово", style = TuneTheme.type.subheadline.copy(color = colors.background, fontWeight = FontWeight.SemiBold))
+            BasicText("Готово", style = TuneTheme.type.subheadline.copy(color = colors.onAccent, fontWeight = FontWeight.SemiBold))
         }
     }
     SheetDivider()
@@ -247,7 +247,7 @@ fun UpdateContent(
                 .background(colors.accent),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.SystemUpdate, null, tint = Color.White, size = 26.dp)
+            Icon(Icons.Rounded.SystemUpdate, null, tint = colors.onAccent, size = 26.dp)
         }
     }
     if (release.notes.isNotBlank()) {

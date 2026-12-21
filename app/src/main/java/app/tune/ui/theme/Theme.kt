@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 data class TuneColors(
     val isDark: Boolean,
     val accent: Color,
+    val onAccent: Color,
     val background: Color,
     val groupedBackground: Color,
     val card: Color,
@@ -36,9 +37,17 @@ data class TuneColors(
     val green: Color
 )
 
+/** Tune is black and white like its icon: the graphite gradient replaces any brand hue. */
+val GraphiteLight = Color(0xFF5A5A60)
+
+val Graphite = Color(0xFF2C2C30)
+
+val GraphiteDeep = Color(0xFF0A0A0C)
+
 private val LightColors = TuneColors(
     isDark = false,
-    accent = Color(0xFFFF2D55),
+    accent = Color(0xFF000000),
+    onAccent = Color(0xFFFFFFFF),
     background = Color(0xFFFFFFFF),
     groupedBackground = Color(0xFFF2F2F7),
     card = Color(0xFFFFFFFF),
@@ -55,7 +64,8 @@ private val LightColors = TuneColors(
 
 private val DarkColors = TuneColors(
     isDark = true,
-    accent = Color(0xFFFF375F),
+    accent = Color(0xFFFFFFFF),
+    onAccent = Color(0xFF000000),
     background = Color(0xFF000000),
     groupedBackground = Color(0xFF000000),
     card = Color(0xFF1C1C1E),
