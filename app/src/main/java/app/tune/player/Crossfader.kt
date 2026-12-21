@@ -27,6 +27,7 @@ private const val FADE_FRAME_MS = 30L
  */
 class Crossfader(
     private val main: ExoPlayer,
+    private val volume: PlayerVolume,
     private val createTail: () -> ExoPlayer,
     private val fadeMs: () -> Long,
     private val scope: CoroutineScope
@@ -98,7 +99,7 @@ class Crossfader(
             }
 
             tailPlayer.play()
-            main.volume = 0f
+            volume.crossfade = 0f
             expectingOwnSeek = true
             main.seekToNextMediaItem()
 
@@ -106,14 +107,15 @@ class Crossfader(
             do {
                 val progress = ((SystemClock.elapsedRealtime() - startedAt).toFloat() / fadeMs).coerceAtMost(1f)
                 // Equal-power curves keep the loudness steady through the middle of the fade.
-                main.volume = sin(progress * PI / 2).toFloat()
-                tailPlayer.volume = cos(progress * PI / 2).toFloat()
+                volume.crossfade = sin(progress * PI / 2).toFloat()
+                // A pause fading out mid-crossfade must take the tail down with it.
+                tailPlayer.volume = cos(progress * PI / 2).toFloat() * volume.transport
                 delay(FADE_FRAME_MS)
             } while (progress < 1f)
         } finally {
             tail?.release()
             tail = null
-            main.volume = 1f
+            volume.crossfade = 1f
             fadeJob = null
         }
     }

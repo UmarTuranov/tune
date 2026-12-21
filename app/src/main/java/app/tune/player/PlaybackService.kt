@@ -34,8 +34,10 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val sound = (application as TuneApp).sound
         val player = buildPlayer(sound.equalizer, isMain = true)
+        val volume = PlayerVolume(player)
         crossfader = Crossfader(
             main = player,
+            volume = volume,
             createTail = { buildPlayer(sound.equalizer, isMain = false) },
             fadeMs = { sound.crossfadeSeconds.value * 1_000L },
             scope = scope
@@ -47,7 +49,7 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, SmoothPlayer(player, volume, scope))
             .setSessionActivity(openApp)
             .build()
     }

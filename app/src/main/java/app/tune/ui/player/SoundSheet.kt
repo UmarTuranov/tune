@@ -299,6 +299,9 @@ private fun formatGain(gain: Float): String {
 private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -> Unit) {
     val colors = TuneTheme.colors
     val haptic = LocalHapticFeedback.current
+    // The slider must follow the finger freely; only what we store is whole seconds.
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(seconds.toFloat()) }
     Column(Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) {
         Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText("Кроссфейд", style = TuneTheme.type.headline.copy(color = colors.label), modifier = Modifier.weight(1f))
@@ -308,8 +311,9 @@ private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -
             )
         }
         LiquidSlider(
-            value = { seconds.toFloat() },
+            value = { if (dragging) dragValue else seconds.toFloat() },
             onValueChange = { value ->
+                dragValue = value
                 val rounded = value.roundToInt()
                 if (rounded != seconds) {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -318,7 +322,12 @@ private fun CrossfadeSetting(seconds: Int, backdrop: Backdrop, onChange: (Int) -
             },
             valueRange = 0f..MAX_CROSSFADE_SECONDS.toFloat(),
             visibilityThreshold = 0.01f,
-            backdrop = backdrop
+            backdrop = backdrop,
+            onDragStateChange = { isDragging ->
+                // On release the knob glides to the whole second it stopped near.
+                if (isDragging) dragValue = seconds.toFloat()
+                dragging = isDragging
+            }
         )
         Spacer(Modifier.height(4.dp))
         SingleLine(
