@@ -29,9 +29,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.AddLink
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,12 +64,12 @@ import app.tune.ui.glass.glass
 import app.tune.ui.player.MiniPlayer
 import app.tune.ui.player.NowPlayingScreen
 import app.tune.ui.player.SoundContent
-import app.tune.ui.screens.ConvertScreen
 import app.tune.ui.screens.FAVORITES_ID
 import app.tune.ui.screens.ForYouScreen
 import app.tune.ui.screens.LibraryScreen
 import app.tune.ui.screens.PlaylistDetailScreen
 import app.tune.ui.screens.PlaylistsScreen
+import app.tune.ui.screens.SearchScreen
 import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
 import com.kyant.backdrop.Backdrop
@@ -80,7 +80,7 @@ import kotlinx.coroutines.delay
 private const val TAB_LIBRARY = 0
 private const val TAB_FOR_YOU = 1
 private const val TAB_PLAYLISTS = 2
-private const val TAB_CONVERT = 3
+private const val TAB_SEARCH = 3
 
 private data class TabItem(val title: String, val icon: ImageVector)
 
@@ -88,7 +88,7 @@ private val Tabs = listOf(
     TabItem("Медиатека", Icons.Rounded.LibraryMusic),
     TabItem("Для тебя", Icons.Rounded.AutoAwesome),
     TabItem("Плейлисты", Icons.AutoMirrored.Rounded.QueueMusic),
-    TabItem("Конвертер", Icons.Rounded.AddLink)
+    TabItem("Поиск", Icons.Rounded.Search)
 )
 
 @Composable
@@ -106,6 +106,7 @@ fun TuneRoot(vm: MainViewModel) {
     val sharedLinks by vm.sharedLinkEvents.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val recommendations by vm.recommender.state.collectAsStateWithLifecycle()
+    val search by vm.search.state.collectAsStateWithLifecycle()
     val librarySourceIds = remember(songs) { songs.mapTo(HashSet()) { it.sourceId } }
 
     var tab by rememberSaveable { mutableIntStateOf(TAB_LIBRARY) }
@@ -118,7 +119,7 @@ fun TuneRoot(vm: MainViewModel) {
         if (sharedLinks > 0) {
             openPlaylistId = null
             playerExpanded = false
-            tab = TAB_CONVERT
+            tab = TAB_SEARCH
         }
     }
     LaunchedEffect(toast) {
@@ -136,6 +137,10 @@ fun TuneRoot(vm: MainViewModel) {
     val selectedTab = remember { { tab } }
     val play: (List<Song>, Int, Boolean) -> Unit = { queue, index, shuffle ->
         if (queue.isNotEmpty()) vm.player.play(queue, index, shuffle)
+    }
+    val playSaved: (String) -> Unit = { videoId ->
+        val index = songs.indexOfFirst { it.sourceId == videoId }
+        if (index >= 0) play(songs, index, false)
     }
     val showSongActions: (Song, Long?) -> Unit = { song, playlistId -> overlay = Overlay.SongActions(song, playlistId) }
 
@@ -205,7 +210,7 @@ fun TuneRoot(vm: MainViewModel) {
                             onQueryChange = vm::setQuery,
                             onPlay = play,
                             onSongMore = { showSongActions(it, null) },
-                            onAddClick = { tab = TAB_CONVERT }
+                            onAddClick = { tab = TAB_SEARCH }
                         )
                         currentTab == TAB_FOR_YOU -> ForYouScreen(
                             state = recommendations,
@@ -216,11 +221,8 @@ fun TuneRoot(vm: MainViewModel) {
                             onRefresh = vm.recommender::refresh,
                             onAdd = { vm.convert(it.url) },
                             onHide = { vm.recommender.hide(it.videoId) },
-                            onPlaySaved = { videoId ->
-                                val index = songs.indexOfFirst { it.sourceId == videoId }
-                                if (index >= 0) play(songs, index, false)
-                            },
-                            onGoToConverter = { tab = TAB_CONVERT }
+                            onPlaySaved = playSaved,
+                            onGoToConverter = { tab = TAB_SEARCH }
                         )
                         currentTab == TAB_PLAYLISTS -> PlaylistsScreen(
                             playlists = playlists,
@@ -228,10 +230,14 @@ fun TuneRoot(vm: MainViewModel) {
                             onOpen = { openPlaylistId = it },
                             onCreate = { overlay = Overlay.NewPlaylist(emptyList()) }
                         )
-                        else -> ConvertScreen(
+                        else -> SearchScreen(
+                            search = search,
                             tasks = tasks,
+                            librarySourceIds = librarySourceIds,
                             format = format,
                             onFormatChange = vm::setFormat,
+                            onSearch = vm.search::search,
+                            onClearSearch = vm.search::clear,
                             onConvert = { url ->
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 vm.convert(url)
@@ -243,6 +249,7 @@ fun TuneRoot(vm: MainViewModel) {
                                 val index = songs.indexOfFirst { it.id == songId }
                                 if (index >= 0) play(songs, index, false)
                             },
+                            onPlaySaved = playSaved,
                             onCheckUpdates = { vm.updater.check(force = true) { toast = it } }
                         )
                     }

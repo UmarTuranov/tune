@@ -2,16 +2,15 @@ package app.tune.recommend
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
-import app.tune.convert.Converter
-import app.tune.convert.TrackMetadata
 import app.tune.data.Song
 import app.tune.data.TuneDao
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
+import app.tune.youtube.YouTubeCatalog
+import app.tune.youtube.YouTubeTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,8 +32,6 @@ private const val DAY_MS = 24 * 60 * 60 * 1000.0
 private const val MIX_LENGTH = 30
 private const val MAX_ITEMS = 40
 private const val PARALLEL_MIXES = 2
-private const val MIN_DURATION_MS = 60_000L
-private const val MAX_DURATION_MS = 10 * 60_000L
 private const val STALE_AFTER_MS = 12 * 60 * 60 * 1000L
 private val youtubeId = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -44,21 +40,8 @@ private val youtubeId = Regex("^[A-Za-z0-9_-]{11}$")
  *-----------------------------------------------------------------------------------------------*/
 
 @Immutable
-data class Recommendation(
-    val videoId: String,
-    val title: String,
-    val artist: String,
-    val durationMs: Long
-) {
-    val url: String get() = "https://www.youtube.com/watch?v=$videoId"
-
-    /** The 16:9 thumbnail: hqdefault has black bars that show in a square crop. */
-    val thumbnailUrl: String get() = "https://i.ytimg.com/vi/$videoId/mqdefault.jpg"
-}
-
-@Immutable
 data class RecommendationsState(
-    val items: List<Recommendation> = emptyList(),
+    val items: List<YouTubeTrack> = emptyList(),
     val seeds: List<String> = emptyList(),
     val updatedAt: Long = 0,
     val isLoading: Boolean = false,
@@ -70,14 +53,13 @@ data class RecommendationsState(
  *-----------------------------------------------------------------------------------------------*/
 
 /**
- * "For you" without signing in: every YouTube video has an auto-generated mix
- * (playlist RD<id>) built by YouTube's own recommendations. A few songs from the
- * library seed it, and the mixes are woven into one list of songs not yet saved.
+ * "For you" without signing in: a few songs from the library seed YouTube's own
+ * mixes, and the mixes are woven into one list of songs not yet saved.
  */
 class Recommender(
     context: Context,
     private val dao: TuneDao,
-    private val converter: Converter,
+    private val catalog: YouTubeCatalog,
     private val scope: CoroutineScope
 ) {
 
@@ -124,10 +106,10 @@ class Recommender(
         if (seeds.isEmpty()) {
             return RecommendationsState(updatedAt = System.currentTimeMillis())
         }
-        converter.ensureEngine()
-        val mixes = withContext(Dispatchers.IO) {
-            seeds.map { seed -> async { mixLimit.withPermit { runCatching { fetchMix(seed.sourceId) }.getOrNull() } } }
-                .awaitAll()
+        val mixes = coroutineScope {
+            seeds.map { seed ->
+                async { mixLimit.withPermit { runCatching { catalog.mix(seed.sourceId, MIX_LENGTH) }.getOrNull() } }
+            }.awaitAll()
         }
         check(mixes.any { it != null }) { "Не удалось загрузить подборку. Проверьте интернет" }
 
@@ -163,37 +145,15 @@ class Recommender(
     private fun halfLife(ageMs: Long, halfLifeDays: Double): Double =
         0.5.pow(ageMs.coerceAtLeast(0) / DAY_MS / halfLifeDays)
 
-    private fun fetchMix(videoId: String): List<Recommendation> {
-        val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId&list=RD$videoId").apply {
-            addOption("--flat-playlist")
-            addOption("-J")
-            addOption("--playlist-end", MIX_LENGTH)
-        }
-        val response = YoutubeDL.getInstance().execute(request, "mix-$videoId")
-        val entries = JSONObject(response.out).optJSONArray("entries") ?: return emptyList()
-        return (0 until entries.length())
-            .mapNotNull { entries.optJSONObject(it)?.toRecommendation() }
-            .filterNot { it.videoId == videoId }
-    }
-
-    private fun JSONObject.toRecommendation(): Recommendation? {
-        val id = optString("id").takeIf { youtubeId.matches(it) } ?: return null
-        val rawTitle = optString("title").takeIf { it.isNotBlank() } ?: return null
-        val channel = optString("channel").ifBlank { optString("uploader") }
-        val metadata = TrackMetadata.parse(rawTitle, channel)
-        return Recommendation(id, metadata.title, metadata.artist, (optDouble("duration", 0.0) * 1000).toLong())
-    }
-
     /** Takes one song from each mix in turn, so the list is not four blocks of one artist. */
-    private fun weave(mixes: List<List<Recommendation>>, skip: Set<String>): List<Recommendation> {
+    private fun weave(mixes: List<List<YouTubeTrack>>, skip: Set<String>): List<YouTubeTrack> {
         val seen = HashSet(skip)
-        val result = mutableListOf<Recommendation>()
+        val result = mutableListOf<YouTubeTrack>()
         val longest = mixes.maxOfOrNull { it.size } ?: 0
         for (index in 0 until longest) {
             for (mix in mixes) {
                 val item = mix.getOrNull(index) ?: continue
-                val fits = item.durationMs == 0L || item.durationMs in MIN_DURATION_MS..MAX_DURATION_MS
-                if (fits && seen.add(item.videoId)) result += item
+                if (item.hasSongLength && seen.add(item.videoId)) result += item
             }
         }
         return result.take(MAX_ITEMS)
@@ -230,7 +190,7 @@ class Recommender(
         RecommendationsState(
             items = (0 until items.length()).map { index ->
                 val item = items.getJSONObject(index)
-                Recommendation(item.getString("id"), item.getString("title"), item.getString("artist"), item.getLong("duration"))
+                YouTubeTrack(item.getString("id"), item.getString("title"), item.getString("artist"), item.getLong("duration"))
             },
             seeds = (0 until seeds.length()).map { seeds.getString(it) },
             updatedAt = json.getLong("updatedAt")

@@ -3,6 +3,8 @@ package app.tune.ui.screens
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -12,8 +14,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +33,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,7 +49,9 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,113 +70,186 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.tune.BuildConfig
 import app.tune.convert.AudioFormat
 import app.tune.convert.ConversionStage
 import app.tune.convert.ConversionTask
 import app.tune.convert.extractUrl
+import app.tune.search.SearchState
 import app.tune.ui.components.Icon
 import app.tune.ui.components.LargeTitle
 import app.tune.ui.components.PrimaryButton
 import app.tune.ui.components.ScrollScaffold
 import app.tune.ui.components.SingleLine
+import app.tune.ui.components.TrackRow
+import app.tune.ui.components.TrackSkeletonRow
+import app.tune.ui.components.TrackStatus
 import app.tune.ui.components.placeholderBrush
 import app.tune.ui.components.pressable
+import app.tune.ui.components.trackStatus
 import app.tune.ui.theme.TuneTheme
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import kotlinx.coroutines.delay
 
+private const val SEARCH_DELAY_MS = 600L
+private const val MIN_QUERY_LENGTH = 2
+private const val SKELETON_ROWS = 5
+
+/** One field for both: a link converts, anything else searches YouTube. */
 @Composable
-fun ConvertScreen(
+fun SearchScreen(
+    search: SearchState,
     tasks: List<ConversionTask>,
+    librarySourceIds: Set<String>,
     format: AudioFormat,
     onFormatChange: (AudioFormat) -> Unit,
+    onSearch: (String) -> Unit,
+    onClearSearch: () -> Unit,
     onConvert: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDismiss: (String) -> Unit,
     onClearFinished: () -> Unit,
     onPlaySong: (Long) -> Unit,
+    onPlaySaved: (videoId: String) -> Unit,
     onCheckUpdates: () -> Unit
 ) {
-    val colors = TuneTheme.colors
     val focusManager = LocalFocusManager.current
-    var link by rememberSaveable { mutableStateOf("") }
-    val url = extractUrl(link)
+    var text by rememberSaveable { mutableStateOf(search.query) }
+    val url = extractUrl(text)
+    val query = text.trim().takeIf { url == null && it.length >= MIN_QUERY_LENGTH }
 
-    fun submit() {
-        val target = url ?: return
-        onConvert(target)
-        link = ""
-        focusManager.clearFocus()
+    // Searches as you type, once the typing pauses; a link or an empty field clears the results.
+    LaunchedEffect(query) {
+        if (query == null) return@LaunchedEffect onClearSearch()
+        if (query == search.query) return@LaunchedEffect
+        delay(SEARCH_DELAY_MS)
+        onSearch(query)
     }
 
-    ScrollScaffold(title = "Конвертер") {
-        item(key = "title") { LargeTitle("Конвертер") }
+    fun submit() {
+        focusManager.clearFocus()
+        when {
+            url != null -> {
+                onConvert(url)
+                text = ""
+            }
+            query != null -> onSearch(query)
+        }
+    }
+
+    ScrollScaffold(title = "Поиск") {
+        item(key = "title") { LargeTitle("Поиск") }
 
         item(key = "form") {
-            Column(
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedRectangle(28.dp))
-                    .background(colors.fill.copy(alpha = colors.fill.alpha * 0.6f))
-                    .padding(16.dp)
-            ) {
-                LinkField(link, onValueChange = { link = it }, onSubmit = ::submit)
-                Spacer(Modifier.height(16.dp))
-                SingleLine("Формат", TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
-                Spacer(Modifier.height(8.dp))
-                FormatPicker(format, onFormatChange)
-                Spacer(Modifier.height(16.dp))
-                PrimaryButton(
-                    "Конвертировать",
-                    onClick = ::submit,
-                    enabled = url != null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        item(key = "hint") { ShareHint() }
-
-        if (tasks.isNotEmpty()) {
-            item(key = "tasks-header") {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicText(
-                        "Загрузки",
-                        style = TuneTheme.type.title3.copy(color = colors.label),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (tasks.any { !it.isActive }) {
-                        BasicText(
-                            "Очистить",
-                            style = TuneTheme.type.body.copy(color = colors.accent),
-                            modifier = Modifier.clickable(interactionSource = null, indication = null, onClick = onClearFinished)
-                        )
-                    }
-                }
-            }
-        }
-
-        items(tasks, key = { it.id }) { task ->
-            TaskCard(
-                task = task,
-                onCancel = { onCancel(task.id) },
-                onDismiss = { onDismiss(task.id) },
-                onPlay = { (task.stage as? ConversionStage.Done)?.let { onPlaySong(it.songId) } },
-                modifier = Modifier.animateItem()
+            SearchForm(
+                text = text,
+                isLink = url != null,
+                format = format,
+                onTextChange = { text = it },
+                onFormatChange = onFormatChange,
+                onSubmit = ::submit
             )
         }
 
+        if (search.query.isEmpty()) {
+            item(key = "hint") { ShareHint() }
+        } else {
+            searchResults(search, tasks, librarySourceIds, onConvert, onPlaySaved)
+        }
+
+        downloads(tasks, onCancel, onDismiss, onClearFinished, onPlaySong)
+
         item(key = "version") { VersionFooter(onCheckUpdates) }
     }
+}
+
+/**------------------------------------------------------------------------------------------------
+ * Sections
+ *-----------------------------------------------------------------------------------------------*/
+
+private fun LazyListScope.searchResults(
+    search: SearchState,
+    tasks: List<ConversionTask>,
+    librarySourceIds: Set<String>,
+    onConvert: (String) -> Unit,
+    onPlaySaved: (videoId: String) -> Unit
+) {
+    item(key = "results-header") { SectionHeader("Результаты") }
+    when {
+        search.isLoading -> items(SKELETON_ROWS, key = { "result-skeleton-$it" }) { TrackSkeletonRow() }
+        search.error != null -> item(key = "results-error") { SearchNote(search.error) }
+        search.results.isEmpty() -> item(key = "results-empty") { SearchNote("Ничего не нашлось") }
+        else -> itemsIndexed(search.results, key = { _, item -> "result-${item.videoId}" }) { index, item ->
+            val status = trackStatus(item, tasks, librarySourceIds)
+            TrackRow(
+                item = item,
+                status = status,
+                showDivider = index < search.results.lastIndex,
+                onClick = {
+                    when (status) {
+                        TrackStatus.New, TrackStatus.Failed -> onConvert(item.url)
+                        TrackStatus.Saved -> onPlaySaved(item.videoId)
+                        is TrackStatus.Converting -> Unit
+                    }
+                },
+                modifier = Modifier.animateItem()
+            )
+        }
+    }
+}
+
+private fun LazyListScope.downloads(
+    tasks: List<ConversionTask>,
+    onCancel: (String) -> Unit,
+    onDismiss: (String) -> Unit,
+    onClearFinished: () -> Unit,
+    onPlaySong: (Long) -> Unit
+) {
+    if (tasks.isEmpty()) return
+    item(key = "tasks-header") {
+        SectionHeader("Загрузки", action = "Очистить".takeIf { tasks.any { !it.isActive } }, onAction = onClearFinished)
+    }
+    items(tasks, key = { it.id }) { task ->
+        TaskCard(
+            task = task,
+            onCancel = { onCancel(task.id) },
+            onDismiss = { onDismiss(task.id) },
+            onPlay = { (task.stage as? ConversionStage.Done)?.let { onPlaySong(it.songId) } },
+            modifier = Modifier.animateItem()
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    val colors = TuneTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicText(title, style = TuneTheme.type.title3.copy(color = colors.label), modifier = Modifier.weight(1f))
+        if (action != null) {
+            BasicText(
+                action,
+                style = TuneTheme.type.body.copy(color = colors.accent),
+                modifier = Modifier.clickable(interactionSource = null, indication = null, onClick = onAction)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchNote(text: String) {
+    BasicText(
+        text,
+        style = TuneTheme.type.subheadline.copy(color = TuneTheme.colors.secondaryLabel),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+    )
 }
 
 /**------------------------------------------------------------------------------------------------
@@ -176,7 +257,46 @@ fun ConvertScreen(
  *-----------------------------------------------------------------------------------------------*/
 
 @Composable
-private fun LinkField(value: String, onValueChange: (String) -> Unit, onSubmit: () -> Unit) {
+private fun SearchForm(
+    text: String,
+    isLink: Boolean,
+    format: AudioFormat,
+    onTextChange: (String) -> Unit,
+    onFormatChange: (AudioFormat) -> Unit,
+    onSubmit: () -> Unit
+) {
+    val colors = TuneTheme.colors
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedRectangle(28.dp))
+            .background(colors.fill.copy(alpha = colors.fill.alpha * 0.6f))
+            .padding(16.dp)
+    ) {
+        QueryField(text, isLink, onValueChange = onTextChange, onSubmit = onSubmit)
+        Spacer(Modifier.height(16.dp))
+        SingleLine("Формат", TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
+        Spacer(Modifier.height(8.dp))
+        FormatPicker(format, onFormatChange)
+        // The button only matters for a link: search runs by itself.
+        AnimatedVisibility(
+            visible = isLink,
+            enter = fadeIn() + expandVertically(spring(0.85f, Spring.StiffnessMediumLow)),
+            exit = fadeOut() + shrinkVertically(spring(0.85f, Spring.StiffnessMediumLow))
+        ) {
+            PrimaryButton(
+                "Конвертировать",
+                onClick = onSubmit,
+                modifier = Modifier
+                    .padding(top = 16.dp)
+                    .fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun QueryField(value: String, isLink: Boolean, onValueChange: (String) -> Unit, onSubmit: () -> Unit) {
     val colors = TuneTheme.colors
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -189,11 +309,18 @@ private fun LinkField(value: String, onValueChange: (String) -> Unit, onSubmit: 
             .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Link, null, tint = colors.secondaryLabel, size = 22.dp)
+        Crossfade(isLink, label = "field-icon") { link ->
+            Icon(
+                if (link) Icons.Rounded.Link else Icons.Rounded.Search,
+                null,
+                tint = if (link) colors.accent else colors.secondaryLabel,
+                size = 22.dp
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
-                SingleLine("Ссылка на YouTube", TuneTheme.type.body.copy(color = colors.secondaryLabel))
+                SingleLine("Песня или ссылка", TuneTheme.type.body.copy(color = colors.secondaryLabel))
             }
             BasicTextField(
                 value = value,
@@ -201,8 +328,8 @@ private fun LinkField(value: String, onValueChange: (String) -> Unit, onSubmit: 
                 singleLine = true,
                 textStyle = TuneTheme.type.body.copy(color = colors.label),
                 cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                keyboardOptions = KeyboardOptions(imeAction = if (isLink) ImeAction.Go else ImeAction.Search),
+                keyboardActions = KeyboardActions(onGo = { onSubmit() }, onSearch = { onSubmit() }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
