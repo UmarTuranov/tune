@@ -238,35 +238,6 @@ class Converter(
     }
 }
 
-/**------------------------------------------------------------------------------------------------
- * Metadata
- *-----------------------------------------------------------------------------------------------*/
-
-/** Splits "Artist - Title (Official Video)" into a clean title and artist. */
-data class TrackMetadata(val title: String, val artist: String) {
-
-    companion object {
-        private val noise = Regex(
-            """\s*[(\[](official|music|lyric|lyrics|audio|video|visualizer|hd|4k|mv|clip|премьера|клип)[^)\]]*[)\]]""",
-            RegexOption.IGNORE_CASE
-        )
-
-        fun parse(rawTitle: String, uploader: String?): TrackMetadata {
-            val cleanTitle = rawTitle.replace(noise, "").trim()
-            val channel = uploader.orEmpty()
-                .removeSuffix(" - Topic")
-                .removeSuffix("VEVO")
-                .trim()
-            val parts = cleanTitle.split(" - ", " – ", " — ", limit = 2)
-            return if (parts.size == 2 && parts.all { it.isNotBlank() }) {
-                TrackMetadata(title = parts[1].trim(), artist = parts[0].trim())
-            } else {
-                TrackMetadata(title = cleanTitle.ifBlank { rawTitle }, artist = channel.ifBlank { "Неизвестный артист" })
-            }
-        }
-    }
-}
-
 /** Pulls the first web link out of shared text such as "Look at this https://youtu.be/…". */
 fun extractUrl(text: String): String? =
     Regex("""https?://\S+""").find(text)?.value?.trimEnd('.', ',', ')', ']')
