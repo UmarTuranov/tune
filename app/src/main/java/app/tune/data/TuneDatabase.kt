@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /**------------------------------------------------------------------------------------------------
@@ -41,6 +43,9 @@ interface TuneDao {
 
     @Query("DELETE FROM songs WHERE id = :id")
     suspend fun deleteSong(id: Long)
+
+    @Query("UPDATE songs SET play_count = play_count + 1, last_played_at = :playedAt WHERE id = :id")
+    suspend fun recordPlay(id: Long, playedAt: Long)
 
     @Query(
         """
@@ -100,13 +105,23 @@ interface TuneDao {
  * Database
  *-----------------------------------------------------------------------------------------------*/
 
-@Database(entities = [Song::class, Playlist::class, PlaylistSong::class], version = 1)
+/** v2: play counts, so "For you" can follow what is actually listened to. */
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE songs ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE songs ADD COLUMN last_played_at INTEGER")
+    }
+}
+
+@Database(entities = [Song::class, Playlist::class, PlaylistSong::class], version = 2)
 abstract class TuneDatabase : RoomDatabase() {
 
     abstract fun dao(): TuneDao
 
     companion object {
         fun create(context: Context): TuneDatabase =
-            Room.databaseBuilder(context, TuneDatabase::class.java, "tune.db").build()
+            Room.databaseBuilder(context, TuneDatabase::class.java, "tune.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

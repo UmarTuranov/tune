@@ -151,12 +151,15 @@ class Converter(
             addOption("--write-thumbnail")
             addOption("--convert-thumbnails", "jpg")
             addOption("-o", "${musicDir.absolutePath}/%(id)s.%(ext)s")
+            addOption("--newline")
+            addOption("--progress-template", PROGRESS_TEMPLATE)
         }
         updateTask(task.id) { copy(stage = ConversionStage.Downloading(0f, -1)) }
-        ytdl.execute(request, task.id) { progress, eta, line ->
+        ytdl.execute(request, task.id) { _, _, line ->
             val stage = when {
-                line.contains("[ExtractAudio]") || line.contains("[ThumbnailsConvertor]") -> ConversionStage.Converting
-                else -> ConversionStage.Downloading((progress / 100f).coerceIn(0f, 1f), eta)
+                // Only the audio step: yt-dlp now converts the cover before the download even starts.
+                line.contains("[ExtractAudio]") -> ConversionStage.Converting
+                else -> parseProgress(line) ?: return@execute
             }
             updateTask(task.id) { if (this.stage is ConversionStage.Converting) this else copy(stage = stage) }
         }
@@ -196,6 +199,20 @@ class Converter(
             .onSuccess { prefs.edit().putLong(KEY_LAST_UPDATE, System.currentTimeMillis()).apply() }
     }
 
+    /**
+     * Reads our own progress template. The library's parser expects yt-dlp's human text
+     * with "ETA mm:ss" and stays at 0% whenever a yt-dlp update rewords that line.
+     */
+    private fun parseProgress(line: String): ConversionStage.Downloading? {
+        val fields = line.substringAfter("$PROGRESS_MARK ", "").split(' ')
+        if (fields.size < 4) return null
+        val downloaded = fields[0].toDoubleOrNull() ?: return null
+        val total = fields[1].toDoubleOrNull() ?: fields[2].toDoubleOrNull() ?: return null
+        if (total <= 0) return null
+        val eta = fields[3].toDoubleOrNull()?.toLong() ?: -1
+        return ConversionStage.Downloading((downloaded / total).toFloat().coerceIn(0f, 1f), eta)
+    }
+
     private fun updateTask(id: String, transform: ConversionTask.() -> ConversionTask) {
         _tasks.update { tasks -> tasks.map { if (it.id == id) it.transform() else it } }
     }
@@ -213,6 +230,9 @@ class Converter(
     }
 
     private companion object {
+        const val PROGRESS_MARK = "TUNE_PROGRESS"
+        const val PROGRESS_TEMPLATE = "download:$PROGRESS_MARK %(progress.downloaded_bytes)s " +
+            "%(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s"
         const val KEY_LAST_UPDATE = "ytdlp_last_update"
         const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
     }

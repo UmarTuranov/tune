@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /** Keeps music playing in the background and shows the system media notification. */
 class PlaybackService : MediaSessionService() {
@@ -29,11 +30,16 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var session: MediaSession? = null
     private var crossfader: Crossfader? = null
+    private var playCounter: PlayCounter? = null
 
     override fun onCreate() {
         super.onCreate()
-        val sound = (application as TuneApp).sound
+        val app = application as TuneApp
+        val sound = app.sound
         val player = buildPlayer(sound.equalizer, isMain = true)
+        playCounter = PlayCounter(player, scope) { songId ->
+            scope.launch(Dispatchers.IO) { app.database.dao().recordPlay(songId, System.currentTimeMillis()) }
+        }.also { it.start() }
         val volume = PlayerVolume(player)
         crossfader = Crossfader(
             main = player,
@@ -79,6 +85,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         crossfader?.release()
         crossfader = null
+        playCounter?.release()
+        playCounter = null
         scope.cancel()
         session?.run {
             player.release()

@@ -23,7 +23,9 @@ data class Song(
     @ColumnInfo(name = "file_path") val filePath: String,
     @ColumnInfo(name = "artwork_path") val artworkPath: String?,
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean = false,
-    @ColumnInfo(name = "added_at") val addedAt: Long = System.currentTimeMillis()
+    @ColumnInfo(name = "added_at") val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "play_count", defaultValue = "0") val playCount: Int = 0,
+    @ColumnInfo(name = "last_played_at") val lastPlayedAt: Long? = null
 )
 
 /**------------------------------------------------------------------------------------------------

@@ -23,10 +23,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.pow
 
 private const val SEED_COUNT = 4
-private const val FAVORITE_SEEDS = 2
-private const val RECENT_POOL = 15
+private const val SEED_POOL = 10
+private const val PLAY_HALF_LIFE_DAYS = 14.0
+private const val ADDED_HALF_LIFE_DAYS = 7.0
+private const val FAVORITE_BONUS = 3.0
+private const val DAY_MS = 24 * 60 * 60 * 1000.0
 private const val MIX_LENGTH = 30
 private const val MAX_ITEMS = 40
 private const val PARALLEL_MIXES = 2
@@ -135,13 +139,29 @@ class Recommender(
         )
     }
 
-    /** A couple of favorites for taste, the rest from what was added lately; shuffled for variety. */
+    /** The songs most worth building on, then a random few of them so each refresh differs. */
     private fun pickSeeds(library: List<Song>): List<Song> {
-        val candidates = library.filter { youtubeId.matches(it.sourceId) }
-        val favorites = candidates.filter { it.isFavorite }.shuffled().take(FAVORITE_SEEDS)
-        val recent = candidates.take(RECENT_POOL).shuffled()
-        return (favorites + recent).distinctBy { it.id }.take(SEED_COUNT)
+        val now = System.currentTimeMillis()
+        return library
+            .filter { youtubeId.matches(it.sourceId) }
+            .sortedByDescending { seedScore(it, now) }
+            .take(SEED_POOL)
+            .shuffled()
+            .take(SEED_COUNT)
     }
+
+    /**
+     * Plays count most and fade with a two-week half-life: ten plays this week beat fifty
+     * half a year ago. Favorites and fresh additions get a bump, so a new library works too.
+     */
+    private fun seedScore(song: Song, now: Long): Double {
+        val plays = song.lastPlayedAt?.let { song.playCount * halfLife(now - it, PLAY_HALF_LIFE_DAYS) } ?: 0.0
+        val favorite = if (song.isFavorite) FAVORITE_BONUS else 0.0
+        return plays + favorite + halfLife(now - song.addedAt, ADDED_HALF_LIFE_DAYS)
+    }
+
+    private fun halfLife(ageMs: Long, halfLifeDays: Double): Double =
+        0.5.pow(ageMs.coerceAtLeast(0) / DAY_MS / halfLifeDays)
 
     private fun fetchMix(videoId: String): List<Recommendation> {
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId&list=RD$videoId").apply {
