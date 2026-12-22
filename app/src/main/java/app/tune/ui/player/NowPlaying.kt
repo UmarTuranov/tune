@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -64,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -73,7 +75,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.media3.common.Player
@@ -169,7 +174,7 @@ fun NowPlayingScreen(
         }
         val seekBar = @Composable { SeekBar(state, onSeek) }
         val transport = @Composable {
-            TransportControls(state.isPlaying, onPrevious, onTogglePlay, onNext)
+            TransportControls(state.isPlaying, state.isBuffering, onPrevious, onTogglePlay, onNext)
         }
         val modeRow = @Composable { ModeRow(state, onToggleShuffle, onSound, onCycleRepeat) }
 
@@ -298,7 +303,7 @@ fun NowPlayingPanel(
             Spacer(Modifier.height(16.dp))
             SeekBar(state, onSeek)
             Spacer(Modifier.height(12.dp))
-            TransportControls(state.isPlaying, onPrevious, onTogglePlay, onNext)
+            TransportControls(state.isPlaying, state.isBuffering, onPrevious, onTogglePlay, onNext)
             Spacer(Modifier.height(12.dp))
             ModeRow(state, onToggleShuffle, onSound, onCycleRepeat)
         }
@@ -499,6 +504,7 @@ private fun SeekBar(state: PlayerState, onSeek: (Long) -> Unit) {
 @Composable
 private fun TransportControls(
     isPlaying: Boolean,
+    isBuffering: Boolean,
     onPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit
@@ -515,20 +521,11 @@ private fun TransportControls(
         }
         CircleButton(
             onClick = onTogglePlay,
-            contentDescription = if (isPlaying) "Пауза" else "Играть",
+            contentDescription = playDescription(isPlaying, isBuffering),
             size = 80.dp,
             container = OnArt
         ) {
-            AnimatedContent(
-                targetState = isPlaying,
-                transitionSpec = {
-                    (scaleIn(spring(0.5f, Spring.StiffnessMedium), initialScale = 0.6f) + fadeIn()) togetherWith
-                        (scaleOut(targetScale = 0.6f) + fadeOut())
-                },
-                label = "play"
-            ) { playing ->
-                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.Black, size = 44.dp)
-            }
+            PlayGlyph(isPlaying, isBuffering, tint = Color.Black, size = 44.dp, ringSize = 36.dp)
         }
         TransportIcon(Icons.Rounded.SkipNext, "Следующая") {
             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -590,8 +587,9 @@ private fun ModeButton(
  *-----------------------------------------------------------------------------------------------*/
 
 /**
- * Floating card with the current song. A tap or a swipe up opens the player;
- * the card follows the finger with resistance and springs back if let go early.
+ * The current song. On its own it is a floating card; [docked] it sits inside the dark dock
+ * above the tabs. A tap or a swipe up opens the player: the row follows the finger with
+ * resistance and springs back if let go early.
  */
 @Composable
 fun MiniPlayer(
@@ -599,7 +597,8 @@ fun MiniPlayer(
     modifier: Modifier,
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    docked: Boolean = false
 ) {
     val song = state.nowPlaying ?: return
     val colors = TuneTheme.colors
@@ -607,7 +606,9 @@ fun MiniPlayer(
     val lift = remember { Animatable(0f) }
     val expandDistance = with(LocalDensity.current) { 32.dp.toPx() }
     val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
-    val shape = RoundedRectangle(20.dp)
+    val titleColor = if (docked) Color.White else colors.label
+    val subtitleColor = if (docked) colors.onChrome else colors.secondaryLabel
+    val trackColor = if (docked) Color.White.copy(alpha = 0.14f) else colors.separator
 
     Row(
         modifier
@@ -621,29 +622,32 @@ fun MiniPlayer(
                 },
                 onDragStopped = { velocity ->
                     if (lift.value < -expandDistance || velocity < -1500f) onExpand()
-                    lift.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+                    lift.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium))
                 }
             )
             .pressable(onClick = onExpand, pressedScale = 0.97f)
-            .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.25f))
-            .clip(shape)
-            .background(colors.card)
+            .then(if (docked) Modifier else Modifier.floatingCard(colors.card))
             .drawWithContent {
                 drawContent()
+                // Progress runs along the bottom edge; in the dock it is a short rounded line.
                 val line = 2.dp.toPx()
-                drawRect(colors.separator, Offset(0f, size.height - line), Size(size.width, line))
-                drawRect(colors.label, Offset(0f, size.height - line), Size(size.width * progress, line))
+                val inset = if (docked) 8.dp.toPx() else 0f
+                val width = size.width - inset * 2
+                val top = size.height - line
+                val corner = CornerRadius(line / 2)
+                drawRoundRect(trackColor, Offset(inset, top), Size(width, line), corner)
+                drawRoundRect(titleColor, Offset(inset, top), Size(width * progress, line), corner)
             }
-            .height(64.dp)
-            .padding(start = 10.dp, end = 6.dp),
+            .height(if (docked) 60.dp else 64.dp)
+            .padding(start = if (docked) 6.dp else 10.dp, end = 4.dp, bottom = if (docked) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AnimatedContent(
             targetState = song,
             contentKey = { it.mediaId },
             transitionSpec = {
-                (scaleIn(spring(0.6f, Spring.StiffnessMediumLow), initialScale = 0.7f) + fadeIn()) togetherWith
-                    (scaleOut(targetScale = 0.7f) + fadeOut())
+                (scaleIn(spring(0.8f, Spring.StiffnessMediumLow), initialScale = 0.8f) + fadeIn()) togetherWith
+                    (scaleOut(targetScale = 0.8f) + fadeOut())
             },
             label = "mini-art"
         ) { current ->
@@ -651,22 +655,92 @@ fun MiniPlayer(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            SingleLine(song.title, TuneTheme.type.subheadline.copy(color = colors.label, fontWeight = FontWeight.SemiBold))
-            SingleLine(song.artist, TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
+            SingleLine(song.title, TuneTheme.type.subheadline.copy(color = titleColor, fontWeight = FontWeight.Medium))
+            SingleLine(song.artist, TuneTheme.type.footnote.copy(color = subtitleColor))
         }
-        MiniIcon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "Пауза" else "Играть", onTogglePlay)
-        MiniIcon(Icons.Rounded.SkipNext, "Следующая", onNext)
+        PlayButton(state.isPlaying, state.isBuffering, docked, onTogglePlay)
+        MiniIcon(Icons.Rounded.SkipNext, "Следующая", titleColor, onNext)
     }
 }
 
+private fun Modifier.floatingCard(color: Color): Modifier {
+    val shape = RoundedRectangle(20.dp)
+    return shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.25f))
+        .clip(shape)
+        .background(color)
+}
+
+/** In the dock, play is the one light circle on the dark material; on a card it is a plain icon. */
 @Composable
-private fun MiniIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun PlayButton(isPlaying: Boolean, isBuffering: Boolean, docked: Boolean, onClick: () -> Unit) {
+    val colors = TuneTheme.colors
+    Box(
+        Modifier
+            .size(44.dp)
+            .pressable(onClick = onClick, pressedScale = 0.85f)
+            .semantics { contentDescription = playDescription(isPlaying, isBuffering) },
+        contentAlignment = Alignment.Center
+    ) {
+        if (docked) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.chromeBubble),
+                contentAlignment = Alignment.Center
+            ) {
+                PlayGlyph(isPlaying, isBuffering, tint = colors.chrome, size = 24.dp, ringSize = 20.dp)
+            }
+        } else {
+            PlayGlyph(isPlaying, isBuffering, tint = colors.label, size = 28.dp, ringSize = 22.dp)
+        }
+    }
+}
+
+/**
+ * Pause, play, or a spinning ring while the song waits for data. The ring replaces the icon
+ * so a slow stream never looks paused; a tap still pauses it.
+ */
+@Composable
+private fun PlayGlyph(isPlaying: Boolean, isBuffering: Boolean, tint: Color, size: Dp, ringSize: Dp) {
+    val glyph = when {
+        isBuffering -> PlayGlyphState.Waiting
+        isPlaying -> PlayGlyphState.Pause
+        else -> PlayGlyphState.Play
+    }
+    AnimatedContent(
+        targetState = glyph,
+        transitionSpec = {
+            (scaleIn(spring(0.8f, Spring.StiffnessMedium), initialScale = 0.6f) + fadeIn()) togetherWith
+                (scaleOut(targetScale = 0.6f) + fadeOut())
+        },
+        contentAlignment = Alignment.Center,
+        label = "play-glyph"
+    ) { state ->
+        when (state) {
+            PlayGlyphState.Waiting -> ProgressRing(progress = null, size = ringSize, track = tint.copy(alpha = 0.2f), fill = tint)
+            PlayGlyphState.Pause -> Icon(Icons.Rounded.Pause, null, tint = tint, size = size)
+            PlayGlyphState.Play -> Icon(Icons.Rounded.PlayArrow, null, tint = tint, size = size)
+        }
+    }
+}
+
+private enum class PlayGlyphState { Play, Pause, Waiting }
+
+private fun playDescription(isPlaying: Boolean, isBuffering: Boolean): String = when {
+    isBuffering -> "Загрузка, нажмите для паузы"
+    isPlaying -> "Пауза"
+    else -> "Играть"
+}
+
+@Composable
+private fun MiniIcon(icon: ImageVector, description: String, tint: Color, onClick: () -> Unit) {
     Box(
         Modifier
             .size(44.dp)
             .pressable(onClick = onClick, pressedScale = 0.8f),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, tint = TuneTheme.colors.label, size = 30.dp)
+        Icon(icon, description, tint = tint, size = 28.dp)
     }
 }

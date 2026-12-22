@@ -47,6 +47,8 @@ data class NowPlaying(
 data class PlayerState(
     val nowPlaying: NowPlaying? = null,
     val isPlaying: Boolean = false,
+    /** Asked to play but still waiting for data, e.g. a stream on a slow network. */
+    val isBuffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
@@ -119,7 +121,17 @@ class PlayerController(
         player.play()
     }
 
-    fun togglePlay() = withController { if (it.isPlaying) it.pause() else it.play() }
+    /** Goes by intent, not by sound: a song still buffering counts as playing, so a tap pauses it. */
+    fun togglePlay() = withController {
+        when {
+            it.playbackState == Player.STATE_ENDED -> {
+                it.seekTo(0)
+                it.play()
+            }
+            it.playWhenReady -> it.pause()
+            else -> it.play()
+        }
+    }
 
     fun next() = withController { it.seekToNextMediaItem() }
 
@@ -194,6 +206,7 @@ class PlayerController(
                 )
             },
             isPlaying = player.isPlaying,
+            isBuffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING,
             positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = player.duration.takeIf { it > 0 } ?: 0,
             shuffle = player.shuffleModeEnabled,

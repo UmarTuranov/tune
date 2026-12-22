@@ -6,9 +6,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -17,7 +19,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -53,11 +54,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -67,8 +76,9 @@ import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mixes
-import app.tune.ui.components.BottomNavBar
 import app.tune.ui.components.BottomSheet
+import app.tune.ui.components.DockPadding
+import app.tune.ui.components.FloatingDock
 import app.tune.ui.components.InputDialog
 import app.tune.ui.components.LocalWindowLayout
 import app.tune.ui.components.NavItem
@@ -76,6 +86,7 @@ import app.tune.ui.components.SidePlayerSpace
 import app.tune.ui.components.SidePlayerWidth
 import app.tune.ui.components.SideRail
 import app.tune.ui.components.SideRailSpace
+import app.tune.ui.components.TabStrip
 import app.tune.ui.components.WindowLayout
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.trackPlayback
@@ -135,8 +146,9 @@ private fun TuneContent(vm: MainViewModel) {
     // Keyed on the few values rows need, so the 4 Hz position updates do not redraw them.
     val previewId = player.nowPlaying?.previewVideoId
     val isPlaying = player.isPlaying
-    val playbackOf = remember(previewLoadingId, previewId, isPlaying) {
-        { videoId: String -> trackPlayback(videoId, previewLoadingId, previewId, isPlaying) }
+    val isBuffering = player.isBuffering
+    val playbackOf = remember(previewLoadingId, previewId, isPlaying, isBuffering) {
+        { videoId: String -> trackPlayback(videoId, previewLoadingId, previewId, isPlaying, isBuffering) }
     }
     val librarySourceIds = remember(songs) { songs.mapTo(HashSet()) { it.sourceId } }
 
@@ -145,6 +157,10 @@ private fun TuneContent(vm: MainViewModel) {
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var dockCollapsed by remember { mutableStateOf(false) }
+    val dockScroll = rememberDockScroll { dockCollapsed = it }
+    // A new screen starts with the full dock.
+    LaunchedEffect(tab, openPlaylistId) { dockCollapsed = false }
 
     LaunchedEffect(pendingShare) {
         if (pendingShare) {
@@ -203,6 +219,7 @@ private fun TuneContent(vm: MainViewModel) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .nestedScroll(dockScroll)
                     .background(colors.background)
                     .then(if (isWide) Modifier.padding(railInset) else Modifier)
             ) {
@@ -356,6 +373,7 @@ private fun TuneContent(vm: MainViewModel) {
                 BottomChrome(
                     selectedTab = tab,
                     player = player,
+                    collapsed = dockCollapsed,
                     onTabSelected = onTabSelected,
                     onExpandPlayer = { playerExpanded = true },
                     onTogglePlay = vm.player::togglePlay,
@@ -430,44 +448,73 @@ private fun TuneContent(vm: MainViewModel) {
 private fun BottomChrome(
     selectedTab: Int,
     player: PlayerState,
+    collapsed: Boolean,
     onTabSelected: (Int) -> Unit,
     onExpandPlayer: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Floating cards over the list, lifted off it by their shadows. The strip under them
-    // hides the list behind the system bar, so no stray line peeks out below the pill.
+    val background = TuneTheme.colors.background
+    // The list fades out well above the dock, so the dock stands on calm ground.
     Box(modifier.fillMaxWidth()) {
         Spacer(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(TuneTheme.colors.background)
+                .drawBehind {
+                    drawRect(Brush.verticalGradient(0f to background.copy(alpha = 0f), 0.5f to background))
+                }
                 .navigationBarsPadding()
-                .height(12.dp)
+                .height(if (player.nowPlaying != null) 120.dp else 80.dp)
         )
-        Column(
+        FloatingDock(
             Modifier
-                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
         ) {
             AnimatedVisibility(
                 visible = player.nowPlaying != null,
-                enter = slideInVertically(spring(0.85f, Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
+                enter = expandVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeOut()
             ) {
                 MiniPlayer(
                     state = player,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    modifier = Modifier.padding(bottom = DockPadding),
                     onExpand = onExpandPlayer,
                     onTogglePlay = onTogglePlay,
-                    onNext = onNext
+                    onNext = onNext,
+                    docked = true
                 )
             }
-            BottomNavBar(items = Tabs, selectedIndex = selectedTab, onSelect = onTabSelected)
+            TabStrip(items = Tabs, selectedIndex = selectedTab, onSelect = onTabSelected, collapsed = collapsed)
+        }
+    }
+}
+
+/**
+ * Folds the dock while the list scrolls towards its end and unfolds it on the way back.
+ * Only a deliberate run of scrolling flips it, so small corrections do not make it jitter.
+ */
+@Composable
+private fun rememberDockScroll(onCollapsedChange: (Boolean) -> Unit): NestedScrollConnection {
+    val threshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val currentOnChange by rememberUpdatedState(onCollapsedChange)
+    return remember(threshold) {
+        object : NestedScrollConnection {
+            private var run = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y == 0f) return Offset.Zero
+                if (run != 0f && (run < 0f) != (consumed.y < 0f)) run = 0f
+                run += consumed.y
+                if (run < -threshold) currentOnChange(true)
+                if (run > threshold) currentOnChange(false)
+                return Offset.Zero
+            }
         }
     }
 }

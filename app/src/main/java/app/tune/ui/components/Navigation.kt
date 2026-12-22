@@ -1,17 +1,23 @@
 package app.tune.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
@@ -28,6 +34,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -36,118 +43,172 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.tune.ui.theme.TuneTheme
-import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 data class NavItem(val title: String, val icon: ImageVector)
 
-private val PillPadding = 6.dp
+/** Inset of everything inside the dock and the rail; inner corners follow from it. */
+val DockPadding: Dp = 6.dp
 
-/** One tab's bubble: wide and short in the bottom bar, square-ish on the side rail. */
-private class TabSize(val main: Dp, val cross: Dp)
+private val DockCorner = 28.dp
+private val BubbleCorner = DockCorner - DockPadding
+private val RailTabWidth = 68.dp
+private val RailTabHeight = 64.dp
 
-private val BarTab = TabSize(main = 76.dp, cross = 52.dp)
-private val RailTab = TabSize(main = 64.dp, cross = 68.dp)
-
-/** Width of the upright pill on wide screens. */
-val NavRailWidth: Dp = RailTab.cross + PillPadding * 2
+/** Width of the upright rail on wide screens. */
+val NavRailWidth: Dp = RailTabWidth + DockPadding * 2
 
 /**------------------------------------------------------------------------------------------------
- * Floating tab bar
+ * Dock (phones)
  *-----------------------------------------------------------------------------------------------*/
 
-/** Floating pill at the bottom of a phone. */
+/** The dark floating card at the bottom of a phone: the current song on top, the tabs below. */
 @Composable
-fun BottomNavBar(
+fun FloatingDock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedRectangle(DockCorner)
+    Column(
+        modifier
+            .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.3f))
+            .clip(shape)
+            .background(TuneTheme.colors.chrome)
+            .padding(DockPadding),
+        content = content
+    )
+}
+
+/**
+ * Tabs across the dock, the open one inside a light bubble. When [collapsed] the names fold
+ * away and the strip gets shorter, giving the list more room while it scrolls.
+ */
+@Composable
+fun TabStrip(
     items: List<NavItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    collapsed: Boolean,
     modifier: Modifier = Modifier
-) = FloatingNav(items, selectedIndex, onSelect, vertical = false, modifier)
+) {
+    val bubble = rememberBubble(selectedIndex)
+    val bubbleColor = TuneTheme.colors.chromeBubble
+    val select = rememberTabSelect(selectedIndex, onSelect)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val slot = size.width / items.size
+                drawBubble(
+                    bubbleColor,
+                    topLeft = Offset(bubble.start.value * slot, 0f),
+                    size = Size((bubble.end.value - bubble.start.value) * slot, size.height)
+                )
+            }
+    ) {
+        items.forEachIndexed { index, item ->
+            NavTab(
+                item = item,
+                selected = index == selectedIndex,
+                showTitle = !collapsed,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+            ) { select(index) }
+        }
+    }
+}
 
-/** The same pill standing upright at the side of a tablet or car screen. */
+/**------------------------------------------------------------------------------------------------
+ * Side rail (wide screens)
+ *-----------------------------------------------------------------------------------------------*/
+
+/** The same dark material standing upright at the side of a tablet or car screen. */
 @Composable
 fun SideRail(
     items: List<NavItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
-) = FloatingNav(items, selectedIndex, onSelect, vertical = true, modifier)
-
-/**
- * Icons with their names on a dark pill, the open tab inside a light bubble. On a switch
- * the bubble's front edge leaves first and the back edge follows, so it stretches and flows.
- */
-@Composable
-private fun FloatingNav(
-    items: List<NavItem>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    vertical: Boolean,
-    modifier: Modifier
 ) {
-    val colors = TuneTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val tab = if (vertical) RailTab else BarTab
-    val bubble = rememberBubble(selectedIndex, tab.main)
-    val select = { index: Int ->
-        if (index != selectedIndex) {
-            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            onSelect(index)
-        }
-    }
-
-    val pill = modifier
-        .shadow(20.dp, Capsule(), ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.3f))
-        .clip(Capsule())
-        .background(colors.chrome)
-        .padding(PillPadding)
-        .drawBehind {
-            val start = bubble.start.value.dp.toPx()
-            val length = (bubble.end.value - bubble.start.value).dp.toPx()
-            val thickness = tab.cross.toPx()
-            drawRoundRect(
-                color = colors.chromeBubble,
-                topLeft = if (vertical) Offset(0f, start) else Offset(start, 0f),
-                size = if (vertical) Size(thickness, length) else Size(length, thickness),
-                cornerRadius = CornerRadius(if (vertical) 22.dp.toPx() else thickness / 2)
-            )
-        }
-
-    val tabs: @Composable () -> Unit = {
+    val bubble = rememberBubble(selectedIndex)
+    val bubbleColor = TuneTheme.colors.chromeBubble
+    val select = rememberTabSelect(selectedIndex, onSelect)
+    val shape = RoundedRectangle(DockCorner)
+    Column(
+        modifier
+            .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black.copy(alpha = 0.3f))
+            .clip(shape)
+            .background(TuneTheme.colors.chrome)
+            .padding(DockPadding)
+            .drawBehind {
+                val slot = size.height / items.size
+                drawBubble(
+                    bubbleColor,
+                    topLeft = Offset(0f, bubble.start.value * slot),
+                    size = Size(size.width, (bubble.end.value - bubble.start.value) * slot)
+                )
+            }
+    ) {
         items.forEachIndexed { index, item ->
-            val size = if (vertical) Modifier.size(tab.cross, tab.main) else Modifier.size(tab.main, tab.cross)
-            NavTab(item, selected = index == selectedIndex, size) { select(index) }
+            NavTab(
+                item = item,
+                selected = index == selectedIndex,
+                showTitle = true,
+                modifier = Modifier.size(RailTabWidth, RailTabHeight)
+            ) { select(index) }
         }
     }
-    if (vertical) Column(pill) { tabs() } else Row(pill) { tabs() }
 }
 
-/** Both edges of the bubble along the pill, in dp from its inner start. */
+/**------------------------------------------------------------------------------------------------
+ * Shared pieces
+ *-----------------------------------------------------------------------------------------------*/
+
+/** Both edges of the bubble, counted in tabs from the start, so they fit any width. */
 private class BubbleEdges(val start: Animatable<Float, *>, val end: Animatable<Float, *>)
 
+/** On a switch the front edge leaves first and the back edge follows: the bubble stretches and flows. */
 @Composable
-private fun rememberBubble(selectedIndex: Int, length: Dp): BubbleEdges {
-    val edges = remember(length) {
-        val start = length.value * selectedIndex
-        BubbleEdges(Animatable(start), Animatable(start + length.value))
+private fun rememberBubble(selectedIndex: Int): BubbleEdges {
+    val edges = remember {
+        BubbleEdges(Animatable(selectedIndex.toFloat()), Animatable(selectedIndex + 1f))
     }
-    LaunchedEffect(selectedIndex, length) {
-        val target = length.value * selectedIndex
+    LaunchedEffect(selectedIndex) {
+        val target = selectedIndex.toFloat()
         val forward = target > edges.start.value
-        val lead = spring<Float>(dampingRatio = 0.9f, stiffness = 600f)
-        val trail = spring<Float>(dampingRatio = 0.9f, stiffness = 240f)
+        val lead = spring<Float>(dampingRatio = 0.9f, stiffness = 600f, visibilityThreshold = 0.001f)
+        val trail = spring<Float>(dampingRatio = 0.9f, stiffness = 240f, visibilityThreshold = 0.001f)
         coroutineScope {
             launch { edges.start.animateTo(target, if (forward) trail else lead) }
-            launch { edges.end.animateTo(target + length.value, if (forward) lead else trail) }
+            launch { edges.end.animateTo(target + 1f, if (forward) lead else trail) }
         }
     }
     return edges
 }
 
+private fun DrawScope.drawBubble(color: Color, topLeft: Offset, size: Size) {
+    drawRoundRect(color, topLeft, size, CornerRadius(BubbleCorner.toPx()))
+}
+
 @Composable
-private fun NavTab(item: NavItem, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun rememberTabSelect(selectedIndex: Int, onSelect: (Int) -> Unit): (Int) -> Unit {
+    val haptic = LocalHapticFeedback.current
+    return { index ->
+        if (index != selectedIndex) {
+            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            onSelect(index)
+        }
+    }
+}
+
+@Composable
+private fun NavTab(
+    item: NavItem,
+    selected: Boolean,
+    showTitle: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     val colors = TuneTheme.colors
     val tint by animateColorAsState(
         if (selected) colors.chrome else colors.onChrome,
@@ -155,17 +216,24 @@ private fun NavTab(item: NavItem, selected: Boolean, modifier: Modifier, onClick
         label = "nav-tint"
     )
     Column(
-        modifier.pressable(onClick = onClick, pressedScale = 0.92f, role = Role.Tab),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier
+            .pressable(onClick = onClick, pressedScale = 0.92f, role = Role.Tab)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(item.icon, null, tint = tint, size = 22.dp)
-        Spacer(Modifier.height(2.dp))
-        BasicText(
-            item.title,
-            style = TuneTheme.type.caption.copy(color = tint, fontSize = 11.sp, lineHeight = 14.sp),
-            maxLines = 1
-        )
+        Icon(item.icon, item.title, tint = tint, size = 22.dp)
+        AnimatedVisibility(
+            visible = showTitle,
+            enter = expandVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+            exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+        ) {
+            BasicText(
+                item.title,
+                style = TuneTheme.type.caption.copy(color = tint, fontSize = 11.sp, lineHeight = 14.sp),
+                maxLines = 1,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
     }
 }
 

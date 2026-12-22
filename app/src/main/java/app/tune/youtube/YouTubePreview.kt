@@ -11,12 +11,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Long enough for an intro and a verse: the preview opens near the first chorus. */
 private const val CHORUS_FRACTION = 0.3
 private const val MIN_SKIP_DURATION_MS = 90_000L
 private const val LINK_LIFETIME_MS = 60 * 60 * 1000L
+private const val HANDOVER_TIMEOUT_MS = 3_000L
 
 /** Listen to a YouTube song before saving it: the player streams it, nothing is downloaded. */
 class YouTubePreview(
@@ -47,13 +50,19 @@ class YouTubePreview(
             val stream = runCatching { link(track.videoId) }.getOrNull()
             // A newer tap took over while this link was loading.
             if (_loadingId.value != track.videoId) return@launch
-            _loadingId.value = null
             if (stream == null) {
+                _loadingId.value = null
                 _errors.tryEmit("Не удалось включить. Проверьте интернет")
                 return@launch
             }
             StreamHeaders.put(stream.url, stream.headers)
             player.playPreview(track, stream.url, startPosition(track.durationMs))
+            // Hand the spinner over to the player's own buffering state only once the player
+            // has the song, so the row never flashes its idle look in between.
+            withTimeoutOrNull(HANDOVER_TIMEOUT_MS) {
+                player.state.first { it.nowPlaying?.previewVideoId == track.videoId }
+            }
+            if (_loadingId.value == track.videoId) _loadingId.value = null
         }
     }
 

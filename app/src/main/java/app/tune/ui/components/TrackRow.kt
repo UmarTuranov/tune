@@ -77,9 +77,16 @@ sealed interface TrackStatus {
 /** Whether the row's song is the one the player streams right now. */
 enum class TrackPlayback { Idle, Loading, Playing, Paused }
 
-fun trackPlayback(videoId: String, loadingId: String?, previewId: String?, isPlaying: Boolean): TrackPlayback = when {
+fun trackPlayback(
+    videoId: String,
+    loadingId: String?,
+    previewId: String?,
+    isPlaying: Boolean,
+    isBuffering: Boolean
+): TrackPlayback = when {
     loadingId == videoId -> TrackPlayback.Loading
     previewId != videoId -> TrackPlayback.Idle
+    isBuffering -> TrackPlayback.Loading
     isPlaying -> TrackPlayback.Playing
     else -> TrackPlayback.Paused
 }

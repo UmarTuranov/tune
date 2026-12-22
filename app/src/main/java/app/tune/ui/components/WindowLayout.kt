@@ -34,7 +34,7 @@ data class WindowLayout(
             isWide = false,
             isLandscape = false,
             hasSidePlayer = false,
-            bottomChrome = 176.dp,
+            bottomChrome = 168.dp,
             playlistColumns = 2
         )
 
