@@ -71,7 +71,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tune.analytics.Analytics
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
@@ -110,6 +112,7 @@ private const val TAB_LIBRARY = 0
 private const val TAB_FOR_YOU = 1
 private const val TAB_PLAYLISTS = 2
 private const val TAB_SEARCH = 3
+private val TAB_NAMES = listOf("library", "for_you", "playlists", "search")
 
 private val Tabs = listOf(
     NavItem("Медиатека", Icons.Rounded.LibraryMusic),
@@ -187,12 +190,30 @@ private fun TuneContent(vm: MainViewModel) {
     }
     BackHandler(enabled = openPlaylistId != null && !playerExpanded) { openPlaylistId = null }
 
-    val play: (List<Song>, Int, Boolean) -> Unit = { queue, index, shuffle ->
-        if (queue.isNotEmpty()) vm.player.play(queue, index, shuffle)
+    val screenName = when {
+        playerExpanded -> "player"
+        openPlaylistId == FAVORITES_ID -> "favorites"
+        openPlaylistId != null -> "playlist"
+        else -> TAB_NAMES[tab]
+    }
+    // Firebase drops a screen view sent before the activity resumes, so wait for it, and
+    // count the screen again whenever the user comes back to the app.
+    LifecycleResumeEffect(screenName) {
+        Analytics.screen(screenName)
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(songs.size) { Analytics.librarySize(songs.size) }
+
+    /** Plays a saved queue; [source] tells analytics which screen started it. */
+    fun playFrom(source: String): (List<Song>, Int, Boolean) -> Unit = { queue, index, shuffle ->
+        if (queue.isNotEmpty()) {
+            Analytics.playSaved(source, queue.size, shuffle)
+            vm.player.play(queue, index, shuffle)
+        }
     }
     val playSaved: (String) -> Unit = { videoId ->
         val index = songs.indexOfFirst { it.sourceId == videoId }
-        if (index >= 0) play(songs, index, false)
+        if (index >= 0) playFrom("saved_result")(songs, index, false)
     }
     val mixes = remember(songs) { Mixes.build(songs, System.currentTimeMillis()) }
     val stationCovers = remember(songs) {
@@ -255,7 +276,7 @@ private fun TuneContent(vm: MainViewModel) {
                                 onBack = { openPlaylistId = null },
                                 onMore = { summary?.let { overlay = Overlay.PlaylistActions(playlistId, it.playlist.name) } },
                                 onAddSongs = { overlay = Overlay.AddSongs(playlistId, shown.map { it.id }.toSet()) },
-                                onPlay = play,
+                                onPlay = playFrom(if (isFavorites) "favorites" else "playlist"),
                                 onSongMore = { song -> showSongActions(song, playlistId.takeIf { !isFavorites }) }
                             )
                         }
@@ -267,10 +288,10 @@ private fun TuneContent(vm: MainViewModel) {
                             stationCovers = stationCovers,
                             mixes = mixes,
                             onQueryChange = vm::setQuery,
-                            onPlay = play,
+                            onPlay = playFrom("library"),
                             onPlayStation = {
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                play(Mixes.station(songs, System.currentTimeMillis()), 0, false)
+                                playFrom("wave")(Mixes.station(songs, System.currentTimeMillis()), 0, false)
                             },
                             onSongMore = { showSongActions(it, null) },
                             onAddClick = { tab = TAB_SEARCH }
@@ -284,7 +305,7 @@ private fun TuneContent(vm: MainViewModel) {
                             onRefresh = vm.recommender::refresh,
                             playbackOf = playbackOf,
                             onPreview = vm.preview::play,
-                            onAdd = { vm.convert(it.url) },
+                            onAdd = { vm.convert(it.url, via = "for_you") },
                             onHide = { vm.recommender.hide(it.videoId) },
                             onPlaySaved = playSaved,
                             onGoToSearch = { tab = TAB_SEARCH }
@@ -295,10 +316,10 @@ private fun TuneContent(vm: MainViewModel) {
                             ideas = playlistIdeas,
                             onOpen = { openPlaylistId = it },
                             onCreate = { overlay = Overlay.NewPlaylist(emptyList()) },
-                            onPlayIdea = { play(it.songs, 0, false) },
+                            onPlayIdea = { playFrom("playlist_idea")(it.songs, 0, false) },
                             onSaveIdea = { idea ->
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                vm.createPlaylist(idea.title, idea.songs.map { it.id })
+                                vm.createPlaylist(idea.title, idea.songs.map { it.id }, fromIdea = true)
                                 toast = "Плейлист «${idea.title}» создан"
                             }
                         )
@@ -314,14 +335,14 @@ private fun TuneContent(vm: MainViewModel) {
                             onPreview = vm.preview::play,
                             onConvert = { url ->
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                vm.convert(url)
+                                vm.convert(url, via = if (search.results.any { it.url == url }) "search" else "link")
                             },
                             onCancel = vm.converter::cancel,
                             onDismiss = vm.converter::dismiss,
                             onClearFinished = vm.converter::clearFinished,
                             onPlaySong = { songId ->
                                 val index = songs.indexOfFirst { it.id == songId }
-                                if (index >= 0) play(songs, index, false)
+                                if (index >= 0) playFrom("download")(songs, index, false)
                             },
                             onPlaySaved = playSaved,
                             onCheckUpdates = { vm.updater.check(force = true) { toast = it } }
@@ -360,7 +381,7 @@ private fun TuneContent(vm: MainViewModel) {
                         onMore = { currentSong?.let { showSongActions(it, null) } },
                         onSound = { overlay = Overlay.Sound },
                         previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
-                        onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } },
+                        onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it), via = "player") } },
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
@@ -401,7 +422,7 @@ private fun TuneContent(vm: MainViewModel) {
                     onMore = { currentSong?.let { showSongActions(it, null) } },
                     onSound = { overlay = Overlay.Sound },
                     previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
-                    onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it)) } }
+                    onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it), via = "player") } }
                 )
             }
         }

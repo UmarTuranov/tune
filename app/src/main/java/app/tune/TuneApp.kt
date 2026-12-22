@@ -1,6 +1,7 @@
 package app.tune
 
 import android.app.Application
+import app.tune.analytics.Analytics
 import app.tune.audio.SoundSettings
 import app.tune.convert.ConversionNotifications
 import app.tune.convert.Converter
@@ -37,6 +38,7 @@ class TuneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Analytics.init(this)
         AppVisibility.register(this)
         converter.warmUp()
         appScope.launch(Dispatchers.IO) { TitleCleanup.runOnce(this@TuneApp, database.dao()) }

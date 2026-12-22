@@ -9,7 +9,13 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import app.tune.BuildConfig
+import app.tune.analytics.Analytics
 import app.tune.isAppVisible
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +26,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**------------------------------------------------------------------------------------------------
  * Models
@@ -117,6 +118,7 @@ class Updater(
             else -> return
         }
         _state.value = UpdateState.Downloading(release, 0f)
+        Analytics.updateDownload(release.version)
         notifications.dismiss()
         UpdateWorker.enqueue(context, release)
     }
@@ -135,6 +137,7 @@ class Updater(
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Update download failed", error)
+            Analytics.updateFailed(release.version)
             _state.value = UpdateState.Failed(release, "Не удалось скачать обновление. Проверьте интернет")
             return null
         }
@@ -166,6 +169,7 @@ class Updater(
             context.startActivity(settings)
             return
         }
+        (_state.value as? UpdateState.ReadyToInstall)?.let { Analytics.updateInstall(it.release.version) }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")

@@ -2,10 +2,13 @@ package app.tune.recommend
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import app.tune.analytics.Analytics
 import app.tune.data.Song
 import app.tune.data.TuneDao
 import app.tune.youtube.YouTubeCatalog
 import app.tune.youtube.YouTubeTrack
+import java.io.File
+import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -20,8 +23,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import kotlin.math.pow
 
 private const val SEED_COUNT = 4
 private const val SEED_POOL = 10
@@ -88,12 +89,16 @@ class Recommender(
                     onFailure = { error -> current.copy(isLoading = false, error = error.message ?: "Не удалось загрузить") }
                 )
             }
-            result.onSuccess(::writeCache)
+            result.onSuccess { state ->
+                writeCache(state)
+                Analytics.forYouRefreshed(state.items.size)
+            }
         }
     }
 
     /** "Not interested": the song never comes back. */
     fun hide(videoId: String) {
+        Analytics.forYouHidden()
         val hidden = hiddenIds() + videoId
         prefs.edit().putStringSet(KEY_HIDDEN, hidden).apply()
         _state.update { state -> state.copy(items = state.items.filterNot { it.videoId == videoId }) }

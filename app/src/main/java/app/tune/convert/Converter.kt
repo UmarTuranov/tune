@@ -1,12 +1,16 @@
 package app.tune.convert
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import app.tune.analytics.Analytics
 import app.tune.data.Song
 import app.tune.data.TuneDao
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +26,6 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
 
 /**------------------------------------------------------------------------------------------------
  * Models
@@ -32,7 +34,9 @@ import java.util.UUID
 enum class AudioFormat(val extension: String, val label: String) {
     M4A("m4a", "AAC"),
     MP3("mp3", "MP3"),
-    OPUS("opus", "Opus")
+    OPUS("opus", "Opus");
+
+    val analyticsName: String get() = name.lowercase()
 }
 
 sealed interface ConversionStage {
@@ -110,15 +114,22 @@ class Converter(
         if (_tasks.value.none { it.id == taskId }) {
             _tasks.update { listOf(ConversionTask(id = taskId, url = url, format = format)) + it }
         }
+        val startedAt = SystemClock.elapsedRealtime()
         supervisorScope {
             val work = async(Dispatchers.IO) { run(ConversionTask(id = taskId, url = url, format = format)) }
             try {
                 work.await()
+                val done = _tasks.value.firstOrNull { it.id == taskId }?.stage as? ConversionStage.Done
+                if (done != null) {
+                    val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000
+                    Analytics.saveFinished(format.analyticsName, seconds, done.alreadyExisted)
+                }
             } catch (cancelled: CancellationException) {
                 YoutubeDL.getInstance().destroyProcessById(taskId)
                 dismiss(taskId)
                 throw cancelled
             } catch (error: Exception) {
+                Analytics.saveFailed(format.analyticsName, error.javaClass.simpleName)
                 updateTask(taskId) { copy(stage = ConversionStage.Failed(error.readableMessage())) }
             }
         }

@@ -1,5 +1,7 @@
 package app.tune.youtube
 
+import android.os.SystemClock
+import app.tune.analytics.Analytics
 import app.tune.player.PlayerController
 import app.tune.player.StreamHeaders
 import kotlinx.coroutines.CoroutineScope
@@ -47,16 +49,20 @@ class YouTubePreview(
         job?.cancel()
         _loadingId.value = track.videoId
         job = scope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            val cached = cachedLink(track.videoId) != null
             val stream = runCatching { link(track.videoId) }.getOrNull()
             // A newer tap took over while this link was loading.
             if (_loadingId.value != track.videoId) return@launch
             if (stream == null) {
                 _loadingId.value = null
+                Analytics.streamFailed()
                 _errors.tryEmit("Не удалось включить. Проверьте интернет")
                 return@launch
             }
             StreamHeaders.put(stream.url, stream.headers)
             player.playPreview(track, stream.url, startPosition(track.durationMs))
+            Analytics.streamStarted(SystemClock.elapsedRealtime() - startedAt, cached)
             // Hand the spinner over to the player's own buffering state only once the player
             // has the song, so the row never flashes its idle look in between.
             withTimeoutOrNull(HANDOVER_TIMEOUT_MS) {
@@ -67,10 +73,12 @@ class YouTubePreview(
     }
 
     private suspend fun link(videoId: String): Stream {
-        val now = System.currentTimeMillis()
-        links[videoId]?.takeIf { now - it.fetchedAt < LINK_LIFETIME_MS }?.let { return it.stream }
-        return catalog.stream(videoId).also { links[videoId] = Link(it, now) }
+        cachedLink(videoId)?.let { return it }
+        return catalog.stream(videoId).also { links[videoId] = Link(it, System.currentTimeMillis()) }
     }
+
+    private fun cachedLink(videoId: String): Stream? =
+        links[videoId]?.takeIf { System.currentTimeMillis() - it.fetchedAt < LINK_LIFETIME_MS }?.stream
 
     private fun startPosition(durationMs: Long): Long =
         if (durationMs < MIN_SKIP_DURATION_MS) 0 else (durationMs * CHORUS_FRACTION).toLong() / 1000 * 1000

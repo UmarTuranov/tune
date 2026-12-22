@@ -5,11 +5,13 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.tune.TuneApp
+import app.tune.analytics.Analytics
 import app.tune.convert.AudioFormat
 import app.tune.convert.extractUrl
 import app.tune.data.Playlist
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -58,11 +59,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playlistSongs(playlistId: Long): Flow<List<Song>> = dao.observePlaylistSongs(playlistId)
 
-    fun toggleFavorite(song: Song) = io { dao.setFavorite(song.id, !song.isFavorite) }
+    fun toggleFavorite(song: Song) {
+        Analytics.favorite(added = !song.isFavorite)
+        io { dao.setFavorite(song.id, !song.isFavorite) }
+    }
 
     fun rename(song: Song, title: String, artist: String) = io { dao.rename(song.id, title.trim(), artist.trim()) }
 
     fun delete(song: Song) {
+        Analytics.songDeleted()
         player.remove(song.id)
         io {
             dao.deleteSong(song.id)
@@ -75,7 +80,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Playlists
      *-------------------------------------------------------------------------------------------*/
 
-    fun createPlaylist(name: String, songIds: List<Long> = emptyList()) = io {
+    fun createPlaylist(name: String, songIds: List<Long> = emptyList(), fromIdea: Boolean = false) = io {
+        Analytics.playlistCreated(songIds.size, fromIdea)
         val id = dao.insertPlaylist(Playlist(name = name.trim()))
         if (songIds.isNotEmpty()) dao.appendToPlaylist(id, songIds)
     }
@@ -104,7 +110,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString(KEY_FORMAT, format.name).apply()
     }
 
-    fun convert(url: String) = converter.convert(url.trim(), _format.value)
+    /** [via] says where the save started, for analytics: share, link, search, for_you or player. */
+    fun convert(url: String, via: String) {
+        Analytics.saveStarted(via, _format.value.analyticsName)
+        converter.convert(url.trim(), _format.value)
+    }
 
     /**
      * A shared link waits here until the UI has switched to Search, so a recreated screen
@@ -119,7 +129,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSharedText(text: String) {
         val url = extractUrl(text) ?: return
-        convert(url)
+        convert(url, via = "share")
         _pendingShare.value = true
     }
 

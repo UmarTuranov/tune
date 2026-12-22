@@ -1,6 +1,7 @@
 package app.tune.search
 
 import androidx.compose.runtime.Immutable
+import app.tune.analytics.Analytics
 import app.tune.youtube.YouTubeCatalog
 import app.tune.youtube.YouTubeTrack
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,7 @@ class SongSearch(
                     onFailure = { _ -> it.copy(isLoading = false, error = "Не удалось найти. Проверьте интернет") }
                 )
             }
+            result.fold(onSuccess = { Analytics.search(it.size) }, onFailure = { Analytics.searchFailed() })
         }
     }
 

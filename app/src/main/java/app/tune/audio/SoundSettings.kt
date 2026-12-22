@@ -2,11 +2,12 @@ package app.tune.audio
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import app.tune.analytics.Analytics
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.math.roundToInt
 
 /**------------------------------------------------------------------------------------------------
  * Bands & presets
@@ -75,11 +76,15 @@ class SoundSettings(context: Context) {
         copy(enabled = true, gains = gains.toMutableList().also { it[band] = stepped })
     }
 
-    fun applyPreset(preset: EqualizerPreset) = updateEqualizer { copy(enabled = true, gains = preset.gains) }
+    fun applyPreset(preset: EqualizerPreset) {
+        Analytics.equalizerPreset(preset.name.lowercase())
+        updateEqualizer { copy(enabled = true, gains = preset.gains) }
+    }
 
     fun setCrossfadeSeconds(seconds: Int) {
         _crossfadeSeconds.value = seconds
         prefs.edit().putInt(KEY_CROSSFADE, seconds).apply()
+        reportSettings()
     }
 
     private fun updateEqualizer(transform: EqualizerState.() -> EqualizerState) {
@@ -89,6 +94,11 @@ class SoundSettings(context: Context) {
             .putBoolean(KEY_ENABLED, state.enabled)
             .putString(KEY_GAINS, state.gains.joinToString(","))
             .apply()
+        reportSettings()
+    }
+
+    private fun reportSettings() {
+        Analytics.soundSettings(_equalizer.value.enabled, _crossfadeSeconds.value)
     }
 
     private fun String.parseGains(): List<Float>? =
