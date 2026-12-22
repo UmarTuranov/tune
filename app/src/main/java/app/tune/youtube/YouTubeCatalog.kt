@@ -5,6 +5,7 @@ import app.tune.convert.Converter
 import app.tune.convert.TrackMetadata
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -53,9 +54,17 @@ class Stream(val url: String, val headers: Map<String, String>)
 /** Lists of YouTube videos without downloading them: mixes for "For you", results for search. */
 class YouTubeCatalog(private val converter: Converter) {
 
+    /**
+     * Every run gets its own process id. The library refuses an id it still holds, and it
+     * holds one a moment after the process ends, so a reused id failed back-to-back searches.
+     */
+    private val runIds = AtomicInteger()
+    @Volatile private var searchRun: String? = null
+    @Volatile private var streamRun: String? = null
+
     /** Every video has an auto-generated mix (playlist RD<id>) of what YouTube finds similar. */
     suspend fun mix(videoId: String, limit: Int): List<YouTubeTrack> =
-        list("https://www.youtube.com/watch?v=$videoId&list=RD$videoId", "mix-$videoId", limit)
+        list("https://www.youtube.com/watch?v=$videoId&list=RD$videoId", newRunId("mix"), limit)
             .filterNot { it.id == videoId }
             .map { it.toTrack() }
 
@@ -65,7 +74,8 @@ class YouTubeCatalog(private val converter: Converter) {
      */
     suspend fun search(query: String, limit: Int): List<YouTubeTrack> {
         cancelSearch()
-        return list("ytsearch$limit:$query", SEARCH_PROCESS, limit)
+        val run = newRunId("search").also { searchRun = it }
+        return list("ytsearch$limit:$query", run, limit)
             .filter { it.toTrack().hasSongLength && !offTopic.containsMatchIn(it.rawTitle) }
             .sortedByDescending { it.songScore() }
             .map { it.toTrack() }
@@ -78,7 +88,7 @@ class YouTubeCatalog(private val converter: Converter) {
      */
     suspend fun stream(videoId: String): Stream {
         converter.ensureEngine()
-        YoutubeDL.getInstance().destroyProcessById(STREAM_PROCESS)
+        streamRun?.let(YoutubeDL.getInstance()::destroyProcessById)
         return converter.withFastClient { args -> fetchStream(videoId, args) }
     }
 
@@ -91,7 +101,8 @@ class YouTubeCatalog(private val converter: Converter) {
             addOption("--print", "%(url)s")
             addOption("--print", "%(http_headers)j")
         }
-        val output = withContext(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, STREAM_PROCESS).out }
+        val run = newRunId("stream").also { streamRun = it }
+        val output = withContext(Dispatchers.IO) { YoutubeDL.getInstance().execute(request, run).out }
         val lines = output.lines().map { it.trim() }
         val url = lines.first { it.startsWith("http") }
         val headers = lines.firstOrNull { it.startsWith("{") }?.let(::parseHeaders).orEmpty()
@@ -105,8 +116,10 @@ class YouTubeCatalog(private val converter: Converter) {
 
     /** Cancelling the coroutine does not stop yt-dlp, which only exits when killed. */
     fun cancelSearch() {
-        YoutubeDL.getInstance().destroyProcessById(SEARCH_PROCESS)
+        searchRun?.let(YoutubeDL.getInstance()::destroyProcessById)
     }
+
+    private fun newRunId(kind: String) = "$kind-${runIds.incrementAndGet()}"
 
     private suspend fun list(url: String, processId: String, limit: Int): List<Entry> {
         converter.ensureEngine()
@@ -140,10 +153,5 @@ class YouTubeCatalog(private val converter: Converter) {
         val title = optString("title").takeIf { it.isNotBlank() } ?: return null
         val channel = optString("channel").ifBlank { optString("uploader") }
         return Entry(id, title, channel, (optDouble("duration", 0.0) * 1000).toLong())
-    }
-
-    private companion object {
-        const val SEARCH_PROCESS = "search"
-        const val STREAM_PROCESS = "stream"
     }
 }
