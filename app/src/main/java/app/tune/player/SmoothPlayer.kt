@@ -67,12 +67,15 @@ class SmoothPlayer(
         fadeJob = scope.launch { fadeTo(1f, PLAY_FADE_MS) }
     }
 
-    override fun pause() {
+    override fun pause() = pause(PAUSE_FADE_MS)
+
+    /** A pause with a fade of [fadeMs]; the sleep timer takes a long one. */
+    fun pause(fadeMs: Long) {
         if (pausing || !player.playWhenReady) return
         fadeJob?.cancel()
         pausing = true
         fadeJob = scope.launch {
-            fadeTo(0f, PAUSE_FADE_MS)
+            fadeTo(0f, fadeMs)
             pausing = false
             super.pause()
             // Back to full, or a resume from inside ExoPlayer (audio focus regained) would be silent.

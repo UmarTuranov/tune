@@ -18,6 +18,7 @@ import app.tune.MainActivity
 import app.tune.TuneApp
 import app.tune.audio.EqualizerProcessor
 import app.tune.audio.EqualizerState
+import app.tune.widget.WidgetSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,7 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var crossfader: Crossfader? = null
     private var playCounter: PlayCounter? = null
+    private var widgetSync: WidgetSync? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -46,7 +48,10 @@ class PlaybackService : MediaSessionService() {
             main = player,
             volume = volume,
             createTail = { buildPlayer(sound.equalizer, isMain = false) },
-            fadeMs = { sound.crossfadeSeconds.value * 1_000L },
+            // Stopping at the end of a song needs that end, not a fade into the next one.
+            fadeMs = {
+                if (app.sleepTimer.mode.value == SleepMode.EndOfSong) 0 else sound.crossfadeSeconds.value * 1_000L
+            },
             scope = scope
         ).also { it.start() }
 
@@ -56,9 +61,12 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, SmoothPlayer(player, volume, scope))
+        val smooth = SmoothPlayer(player, volume, scope)
+        SleepTimerRunner(app.sleepTimer, player, smooth, scope).start()
+        session = MediaSession.Builder(this, smooth)
             .setSessionActivity(openApp)
             .build()
+        widgetSync = WidgetSync(this, smooth, scope).also { it.start() }
     }
 
     /** Only the main player owns audio focus; the crossfade tail would otherwise pause it. */
@@ -85,6 +93,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        widgetSync?.release(outlive = (application as TuneApp).appScope)
+        widgetSync = null
         crossfader?.release()
         crossfader = null
         playCounter?.release()

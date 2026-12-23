@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mix
+import app.tune.storage.BackupNudge
 import app.tune.ui.components.CircleButton
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
@@ -48,12 +49,15 @@ fun LibraryScreen(
     player: PlayerState,
     stationCovers: List<String>,
     mixes: List<Mix>,
+    backupNudge: BackupNudge?,
     onQueryChange: (String) -> Unit,
     onPlay: (queue: List<Song>, index: Int, shuffle: Boolean) -> Unit,
     onPlayStation: () -> Unit,
     onSongMore: (Song) -> Unit,
     onAddClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    onBackup: (BackupNudge) -> Unit,
+    onSnoozeBackup: (BackupNudge) -> Unit
 ) {
     val colors = TuneTheme.colors
     val isWide = LocalWindowLayout.current.isWide
@@ -90,6 +94,19 @@ fun LibraryScreen(
                 placeholder = "Поиск в медиатеке",
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)
             )
+        }
+
+        if (query.isBlank() && backupNudge != null) {
+            item(key = "backup") {
+                BackupCard(
+                    nudge = backupNudge,
+                    onBackup = { onBackup(backupNudge) },
+                    onSnooze = { onSnoozeBackup(backupNudge) },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .animateItem()
+                )
+            }
         }
 
         if (query.isBlank()) {

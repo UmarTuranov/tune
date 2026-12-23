@@ -12,6 +12,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.tune.data.Song
 import app.tune.youtube.YouTubeTrack
+import java.io.File
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,7 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 private const val PREVIEW_PREFIX = "yt:"
 
@@ -131,6 +133,11 @@ class PlayerController(
             it.playWhenReady -> it.pause()
             else -> it.play()
         }
+    }
+
+    /** Songs in the queue; 0 when the service started afresh, e.g. from the widget. */
+    suspend fun queueSize(): Int = suspendCancellableCoroutine { continuation ->
+        withController { continuation.resume(it.mediaItemCount) }
     }
 
     fun next() = withController { it.seekToNextMediaItem() }

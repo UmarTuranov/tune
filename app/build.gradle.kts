@@ -104,6 +104,7 @@ dependencies {
     implementation(libs.coil.network)
     implementation(libs.palette)
     implementation(libs.work.runtime)
+    implementation(libs.glance.appwidget)
 
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)

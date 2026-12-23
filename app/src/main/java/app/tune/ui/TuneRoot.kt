@@ -84,8 +84,10 @@ import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mixes
+import app.tune.share.backupFileName
 import app.tune.share.shareAudioFile
 import app.tune.share.shareYouTubeLink
+import app.tune.storage.BackupNudge
 import app.tune.storage.ExportState
 import app.tune.storage.StorageReport
 import app.tune.storage.formatBytes
@@ -109,7 +111,9 @@ import app.tune.ui.components.trackStatus
 import app.tune.ui.player.MiniPlayer
 import app.tune.ui.player.NowPlayingPanel
 import app.tune.ui.player.NowPlayingScreen
+import app.tune.ui.player.SleepTimerContent
 import app.tune.ui.player.SoundContent
+import app.tune.ui.player.sleepLabel
 import app.tune.ui.screens.FAVORITES_ID
 import app.tune.ui.screens.ForYouScreen
 import app.tune.ui.screens.LibraryScreen
@@ -120,7 +124,6 @@ import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
 import app.tune.youtube.YouTubeTrack
 import app.tune.youtube.openInYouTube
-import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -157,6 +160,7 @@ private fun TuneContent(vm: MainViewModel) {
     val tasks by vm.converter.tasks.collectAsStateWithLifecycle()
     val format by vm.format.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
+    val sleepMode by vm.sleepTimer.mode.collectAsStateWithLifecycle()
     val pendingShare by vm.pendingShare.collectAsStateWithLifecycle()
     val update by vm.updater.state.collectAsStateWithLifecycle()
     val recommendations by vm.recommender.state.collectAsStateWithLifecycle()
@@ -176,6 +180,11 @@ private fun TuneContent(vm: MainViewModel) {
     var playerExpanded by rememberSaveable { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
+    val showToast = { message: String -> toast = message }
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
+        uri?.let { vm.writeBackup(it, showToast) }
+    }
+    val backupNudge by vm.backupNudge.collectAsStateWithLifecycle()
     var dockCollapsed by remember { mutableStateOf(false) }
     val dockScroll = rememberDockScroll { dockCollapsed = it }
     // A new screen starts with the full dock.
@@ -323,6 +332,7 @@ private fun TuneContent(vm: MainViewModel) {
                             player = player,
                             stationCovers = stationCovers,
                             mixes = mixes,
+                            backupNudge = backupNudge,
                             onQueryChange = vm::setQuery,
                             onPlay = playFrom("library"),
                             onPlayStation = {
@@ -331,7 +341,17 @@ private fun TuneContent(vm: MainViewModel) {
                             },
                             onSongMore = { showSongActions(it, null) },
                             onAddClick = { tab = TAB_SEARCH },
-                            onMoreClick = { overlay = Overlay.LibraryActions(songs.size) }
+                            onMoreClick = { overlay = Overlay.LibraryActions(songs.size) },
+                            onBackup = { nudge ->
+                                when (nudge) {
+                                    is BackupNudge.FirstCopy -> overlay = Overlay.BackupTarget
+                                    is BackupNudge.Outdated -> vm.updateBackup(
+                                        onDone = showToast,
+                                        onChoose = { overlay = Overlay.BackupTarget }
+                                    )
+                                }
+                            },
+                            onSnoozeBackup = vm::snoozeBackup
                         )
                         currentTab == TAB_FOR_YOU -> ForYouScreen(
                             state = recommendations,
@@ -459,6 +479,8 @@ private fun TuneContent(vm: MainViewModel) {
                     onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
                     onMore = showPlayerActions,
                     onSound = { overlay = Overlay.Sound },
+                    sleepLabel = sleepLabel(sleepMode),
+                    onSleepTimer = { overlay = Overlay.SleepTimer },
                     loadLyrics = { song, durationMs ->
                         vm.lyricsFor(song, durationMs.takeIf { it > 0 } ?: currentSong?.durationMs ?: 0)
                     },
@@ -474,7 +496,8 @@ private fun TuneContent(vm: MainViewModel) {
             playlists = playlists,
             vm = vm,
             onChange = { overlay = it },
-            onToast = { toast = it },
+            onToast = showToast,
+            onCreateBackup = { createBackup.launch(backupFileName()) },
             onPlaylistDeleted = { openPlaylistId = null }
         )
 
@@ -641,6 +664,7 @@ private fun Overlays(
     vm: MainViewModel,
     onChange: (Overlay?) -> Unit,
     onToast: (String) -> Unit,
+    onCreateBackup: () -> Unit,
     onPlaylistDeleted: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -650,6 +674,8 @@ private fun Overlays(
     val librarySourceIds = remember(songs) { songs.mapTo(HashSet()) { it.sourceId } }
     val scope = rememberCoroutineScope()
     val exportState by vm.exporter.state.collectAsState()
+    val sleepMode by vm.sleepTimer.mode.collectAsState()
+    val backupRecord by vm.backupRecord.collectAsState()
     var exportQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
     // Android 8 and 9 ask for storage access once; the songs wait for the answer.
     val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -674,9 +700,6 @@ private fun Overlays(
             }
             ExportState.Idle -> Unit
         }
-    }
-    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
-        uri?.let { vm.writeBackup(it, onToast) }
     }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
@@ -746,14 +769,39 @@ private fun Overlays(
                     exportSongs(songs)
                 },
                 onBackup = {
-                    dismiss()
-                    createBackup.launch("tune-backup-${LocalDate.now()}.json")
+                    onChange(Overlay.BackupTarget)
                 },
                 onRestore = {
                     dismiss()
                     openBackup.launch(arrayOf(BACKUP_MIME, "text/plain", "application/octet-stream"))
                 },
                 onStorage = { onChange(Overlay.Storage) }
+            )
+            Overlay.BackupTarget -> BackupTargetContent(
+                record = backupRecord,
+                onFile = {
+                    dismiss()
+                    onCreateBackup()
+                },
+                onSend = {
+                    dismiss()
+                    vm.sendBackup()
+                }
+            )
+            Overlay.SleepTimer -> SleepTimerContent(
+                mode = sleepMode,
+                onMinutes = { minutes ->
+                    vm.sleepTimer.start(minutes)
+                    dismiss()
+                },
+                onEndOfSong = {
+                    vm.sleepTimer.stopAtEndOfSong()
+                    dismiss()
+                },
+                onOff = {
+                    vm.sleepTimer.cancel()
+                    dismiss()
+                }
             )
             Overlay.Storage -> {
                 // Recounted on every opening: sizes change as songs come and go.

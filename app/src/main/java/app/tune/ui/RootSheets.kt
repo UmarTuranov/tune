@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SdStorage
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import app.tune.BuildConfig
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import app.tune.storage.BackupRecord
 import app.tune.storage.RestorePlan
 import app.tune.storage.StorageReport
 import app.tune.storage.formatBytes
@@ -83,6 +86,10 @@ import app.tune.youtube.YouTubeTrack
 import app.tune.youtube.isYouTubeVideoId
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Everything that can float above the screens. */
 sealed interface Overlay {
@@ -104,6 +111,8 @@ sealed interface Overlay {
     data class ConfirmDeleteSong(val song: Song) : Overlay
     data class AddSongs(val playlistId: Long, val existing: Set<Long>) : Overlay
     data object Sound : Overlay
+    data object SleepTimer : Overlay
+    data object BackupTarget : Overlay
 }
 
 /**------------------------------------------------------------------------------------------------
@@ -131,6 +140,30 @@ fun LibraryActionsContent(
     }
     SheetAction("Восстановить из копии", Icons.Rounded.Restore, onRestore)
 }
+
+/** Where the backup goes: a file Tune can rewrite, or an app it is sent to. */
+@Composable
+fun BackupTargetContent(record: BackupRecord, onFile: () -> Unit, onSend: () -> Unit) {
+    val colors = TuneTheme.colors
+    SheetHeader(
+        "Резервная копия",
+        record.place?.let { "Сейчас: $it, ${backupDate(record.savedAt)}" }
+            ?: "Плейлисты, названия и избранное в маленьком файле"
+    )
+    SheetDivider()
+    SheetAction("Google Диск или телефон", Icons.Rounded.CloudUpload, onFile)
+    SheetAction("Отправить в Telegram или почту", Icons.Rounded.Send, onSend)
+    BasicText(
+        "Файл на Диске или телефоне Tune обновит сам. В Telegram копия уйдёт новым сообщением, " +
+            "например в «Избранное».",
+        style = TuneTheme.type.footnote.copy(color = colors.secondaryLabel),
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)
+    )
+}
+
+private fun backupDate(at: Long): String =
+    DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru"))
+        .format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 
 @Composable
 fun StorageContent(report: StorageReport?, onFree: (List<Song>, Long) -> Unit) {

@@ -90,6 +90,9 @@ object Analytics {
 
     fun shareFile() = log("share_file")
 
+    /** [length]: minutes, or end_of_song. */
+    fun sleepTimer(length: String) = log("sleep_timer", "length" to length)
+
     /** [result]: synced, plain, missing or failed. */
     fun lyricsShown(result: String) = log("lyrics_show", "result" to result)
 
@@ -103,7 +106,15 @@ object Analytics {
         "failed" to failed.toLong()
     )
 
-    fun backupCreated(songCount: Int) = log("backup_create", "song_count" to songCount.toLong())
+    /** [updated]: the last backup file was rewritten from the library's reminder. */
+    fun backupCreated(songCount: Int, updated: Boolean) = log(
+        "backup_create",
+        "song_count" to songCount.toLong(),
+        "kind" to if (updated) "update" else "new"
+    )
+
+    /** The backup went to the share sheet, e.g. for Telegram's Saved Messages. */
+    fun backupSent(songCount: Int) = log("backup_send", "song_count" to songCount.toLong())
 
     fun restoreStarted(songCount: Int, downloads: Int) = log(
         "backup_restore",

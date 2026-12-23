@@ -127,6 +127,8 @@ fun NowPlayingScreen(
     onMore: () -> Unit,
     onSound: () -> Unit,
     loadLyrics: suspend (NowPlaying, Long) -> Lyrics?,
+    sleepLabel: String?,
+    onSleepTimer: () -> Unit,
     previewStatus: TrackStatus? = null,
     onAddPreview: () -> Unit = {}
 ) {
@@ -271,6 +273,14 @@ fun NowPlayingScreen(
                 }
             }
         }
+        SleepTimerButton(
+            sleepLabel,
+            onSleepTimer,
+            Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = 2.dp, end = 20.dp)
+        )
     }
 }
 

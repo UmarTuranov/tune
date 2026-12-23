@@ -9,8 +9,10 @@ import app.tune.data.TitleCleanup
 import app.tune.data.TuneDatabase
 import app.tune.lyrics.LyricsRepository
 import app.tune.player.PlayerController
+import app.tune.player.SleepTimer
 import app.tune.recommend.Recommender
 import app.tune.search.SongSearch
+import app.tune.storage.BackupTracker
 import app.tune.storage.LibraryRestorer
 import app.tune.storage.MusicExporter
 import app.tune.update.UpdateNotifications
@@ -32,6 +34,7 @@ class TuneApp : Application() {
     val conversionNotifications by lazy { ConversionNotifications(this) }
     val player by lazy { PlayerController(this, appScope) }
     val sound by lazy { SoundSettings(this) }
+    val sleepTimer = SleepTimer()
     val youTube by lazy { YouTubeCatalog(converter) }
     val recommender by lazy { Recommender(this, database.dao(), youTube, appScope) }
     val search by lazy { SongSearch(youTube, appScope) }
@@ -41,6 +44,7 @@ class TuneApp : Application() {
     val lyrics by lazy { LyricsRepository(this) }
     val exporter by lazy { MusicExporter(this, converter, appScope) }
     val restorer by lazy { LibraryRestorer(this, database.dao(), converter, appScope) }
+    val backups by lazy { BackupTracker(this) }
 
     override fun onCreate() {
         super.onCreate()

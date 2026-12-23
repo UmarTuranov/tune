@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Tune</string>
     <string name="share_label">Сохранить музыку в Tune</string>
+    <string name="wave_title">Моя волна</string>
+    <string name="wave_subtitle">Ваша музыка в новом порядке</string>
+    <string name="widget_description">Что играет сейчас и «Моя волна» в одно нажатие</string>
 </resources>

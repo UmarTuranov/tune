@@ -14,6 +14,9 @@ import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.lyrics.Lyrics
 import app.tune.player.NowPlaying
+import app.tune.share.shareBackup
+import app.tune.storage.BackupNudge
+import app.tune.storage.BackupRecord
 import app.tune.storage.LibraryBackup
 import app.tune.storage.RestorePlan
 import app.tune.storage.StorageReport
@@ -43,6 +46,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preview = app.preview
     val updater = app.updater
     val exporter = app.exporter
+    val sleepTimer = app.sleepTimer
 
     /** The text for the player; [durationMs] tells same-named songs apart, 0 when unknown. */
     suspend fun lyricsFor(song: NowPlaying, durationMs: Long): Lyrics? {
@@ -166,16 +170,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Backup
      *-------------------------------------------------------------------------------------------*/
 
-    /** Writes the backup to the file the user picked; [onDone] gets the message to show. */
-    fun writeBackup(uri: Uri, onDone: (String) -> Unit) {
+    val backupNudge: StateFlow<BackupNudge?> = combine(songs, app.backups.record, app.backups::nudge)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun snoozeBackup(nudge: BackupNudge) = app.backups.snooze(nudge)
+
+    val backupRecord: StateFlow<BackupRecord> = app.backups.record
+
+    /**
+     * Updates the last backup the way it was made: rewrites the file in place, or sends a
+     * fresh copy to the app again. [onChoose] when the file can no longer be written.
+     */
+    fun updateBackup(onDone: (String) -> Unit, onChoose: () -> Unit) {
+        val record = app.backups.record.value
+        if (!record.isFile) return sendBackup()
+        val uri = app.backups.writableUri() ?: return onChoose()
+        writeBackup(uri, onDone, updated = true)
+    }
+
+    /** Opens the share sheet with the backup: Telegram's Saved Messages, mail, a chat. */
+    fun sendBackup() {
+        viewModelScope.launch {
+            val backup = withContext(Dispatchers.IO) { LibraryBackup.from(dao) }
+            app.backups.shareStarted(backup.songs.mapTo(HashSet()) { it.sourceId })
+            Analytics.backupSent(backup.songs.size)
+            shareBackup(getApplication(), backup.toJson())
+        }
+    }
+
+    /** Writes the backup to [uri]; [onDone] gets the message to show. */
+    fun writeBackup(uri: Uri, onDone: (String) -> Unit, updated: Boolean = false) {
         viewModelScope.launch {
             val message = withContext(Dispatchers.IO) {
                 runCatching {
                     val backup = LibraryBackup.from(dao)
                     val resolver = getApplication<Application>().contentResolver
                     checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(backup.toJson().toByteArray()) }
-                    Analytics.backupCreated(backup.songs.size)
-                    "Копия сохранена: ${songCountLabel(backup.songs.size)}"
+                    app.backups.rememberFile(uri, backup.songs.mapTo(HashSet()) { it.sourceId })
+                    Analytics.backupCreated(backup.songs.size, updated)
+                    val where = app.backups.record.value.place.orEmpty().substringBefore(" · ")
+                    "${if (updated) "Копия обновлена" else "Копия сохранена"}: $where"
                 }.getOrElse { "Не удалось сохранить копию" }
             }
             onDone(message)
@@ -189,7 +223,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching {
                     val resolver = getApplication<Application>().contentResolver
                     val text = checkNotNull(resolver.openInputStream(uri)).use { it.bufferedReader().readText() }
-                    LibraryBackup.parse(text)?.let { app.restorer.plan(it) }
+                    LibraryBackup.parse(text)?.let { backup ->
+                        app.backups.rememberFile(uri, backup.songs.mapTo(HashSet()) { it.sourceId })
+                        app.restorer.plan(backup)
+                    }
                 }.getOrNull()
             }
             onResult(plan)
