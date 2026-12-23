@@ -7,6 +7,7 @@ import app.tune.convert.ConversionNotifications
 import app.tune.convert.Converter
 import app.tune.data.TitleCleanup
 import app.tune.data.TuneDatabase
+import app.tune.lyrics.LyricsRepository
 import app.tune.player.PlayerController
 import app.tune.recommend.Recommender
 import app.tune.search.SongSearch
@@ -37,6 +38,7 @@ class TuneApp : Application() {
     val preview by lazy { YouTubePreview(youTube, player, appScope) }
     val updateNotifications by lazy { UpdateNotifications(this) }
     val updater by lazy { Updater(this, updateNotifications, appScope) }
+    val lyrics by lazy { LyricsRepository(this) }
     val exporter by lazy { MusicExporter(this, converter, appScope) }
     val restorer by lazy { LibraryRestorer(this, database.dao(), converter, appScope) }
 

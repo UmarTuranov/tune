@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,6 +87,8 @@ import app.tune.recommend.Mixes
 import app.tune.share.shareAudioFile
 import app.tune.share.shareYouTubeLink
 import app.tune.storage.ExportState
+import app.tune.storage.StorageReport
+import app.tune.storage.formatBytes
 import app.tune.ui.components.BottomSheet
 import app.tune.ui.components.DockPadding
 import app.tune.ui.components.FloatingDock
@@ -99,6 +102,7 @@ import app.tune.ui.components.SideRailSpace
 import app.tune.ui.components.TabStrip
 import app.tune.ui.components.TrackStatus
 import app.tune.ui.components.WindowLayout
+import app.tune.ui.components.songCountAccusative
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.trackPlayback
 import app.tune.ui.components.trackStatus
@@ -455,6 +459,9 @@ private fun TuneContent(vm: MainViewModel) {
                     onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
                     onMore = showPlayerActions,
                     onSound = { overlay = Overlay.Sound },
+                    loadLyrics = { song, durationMs ->
+                        vm.lyricsFor(song, durationMs.takeIf { it > 0 } ?: currentSong?.durationMs ?: 0)
+                    },
                     previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
                     onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it), via = "player") } }
                 )
@@ -745,7 +752,25 @@ private fun Overlays(
                 onRestore = {
                     dismiss()
                     openBackup.launch(arrayOf(BACKUP_MIME, "text/plain", "application/octet-stream"))
-                }
+                },
+                onStorage = { onChange(Overlay.Storage) }
+            )
+            Overlay.Storage -> {
+                // Recounted on every opening: sizes change as songs come and go.
+                val report by produceState<StorageReport?>(null) { value = vm.storageReport() }
+                StorageContent(report) { chosen, bytes -> onChange(Overlay.ConfirmFreeSpace(chosen, bytes)) }
+            }
+            is Overlay.ConfirmFreeSpace -> ConfirmDeleteContent(
+                title = "Удалить ${songCountAccusative(sheet.songs.size)}?",
+                message = "Освободится ${formatBytes(sheet.bytes)}",
+                actionText = "Удалить",
+                onConfirm = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                    vm.deleteAll(sheet.songs)
+                    onToast("Освобождено ${formatBytes(sheet.bytes)}")
+                    dismiss()
+                },
+                onCancel = { onChange(Overlay.Storage) }
             )
             is Overlay.ConfirmRestore -> ConfirmRestoreContent(
                 plan = sheet.plan,

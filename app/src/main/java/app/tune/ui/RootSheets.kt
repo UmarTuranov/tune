@@ -1,6 +1,14 @@
 package app.tune.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,15 +43,18 @@ import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,6 +62,8 @@ import app.tune.BuildConfig
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.storage.RestorePlan
+import app.tune.storage.StorageReport
+import app.tune.storage.formatBytes
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
@@ -61,6 +74,7 @@ import app.tune.ui.components.SheetDivider
 import app.tune.ui.components.SheetHeader
 import app.tune.ui.components.SingleLine
 import app.tune.ui.components.pressable
+import app.tune.ui.components.songCountAccusative
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.screens.PlaylistCover
 import app.tune.ui.theme.TuneTheme
@@ -75,6 +89,8 @@ sealed interface Overlay {
     data class SongActions(val song: Song, val playlistId: Long?) : Overlay
 
     data class LibraryActions(val songCount: Int) : Overlay
+    data object Storage : Overlay
+    data class ConfirmFreeSpace(val songs: List<Song>, val bytes: Long) : Overlay
     data class ConfirmRestore(val plan: RestorePlan) : Overlay
 
     /** A YouTube song that is not saved: from search, "For you" or the player streaming it. */
@@ -103,15 +119,103 @@ fun LibraryActionsContent(
     overlay: Overlay.LibraryActions,
     onExportAll: () -> Unit,
     onBackup: () -> Unit,
-    onRestore: () -> Unit
+    onRestore: () -> Unit,
+    onStorage: () -> Unit
 ) {
     SheetHeader("Медиатека", songCountLabel(overlay.songCount))
     SheetDivider()
     if (overlay.songCount > 0) {
+        SheetAction("Место на телефоне", Icons.Rounded.SdStorage, onStorage)
         SheetAction("Сохранить всё в «Музыку»", Icons.Rounded.SaveAlt, onExportAll)
         SheetAction("Создать резервную копию", Icons.Rounded.Backup, onBackup)
     }
     SheetAction("Восстановить из копии", Icons.Rounded.Restore, onRestore)
+}
+
+@Composable
+fun StorageContent(report: StorageReport?, onFree: (List<Song>, Long) -> Unit) {
+    val colors = TuneTheme.colors
+    val selected = remember { mutableStateListOf<Long>() }
+    val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.5f
+
+    SheetHeader(
+        "Место на телефоне",
+        report?.let { "Музыка: ${formatBytes(it.usedBytes)} · свободно ${formatBytes(it.freeBytes)}" } ?: "Считаю…"
+    )
+    if (report == null) return
+    UsageBar(report, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp))
+    SheetDivider()
+    if (report.stale.isEmpty()) {
+        EmptyState(Icons.Rounded.CheckCircle, "Удалять нечего", "Все песни слушали в последний месяц или они в избранном")
+        return
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            SingleLine("Давно не слушали", TuneTheme.type.headline.copy(color = colors.label))
+            SingleLine("Больше месяца, без избранного", TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
+        }
+        val all = selected.size == report.stale.size
+        BasicText(
+            if (all) "Снять все" else "Выбрать все",
+            style = TuneTheme.type.subheadline.copy(color = colors.accent, fontWeight = FontWeight.SemiBold),
+            modifier = Modifier
+                .pressable(onClick = {
+                    selected.clear()
+                    if (!all) selected.addAll(report.stale.map { it.song.id })
+                })
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+    }
+    LazyColumn(Modifier.heightIn(max = maxHeight)) {
+        items(report.stale, key = { it.song.id }) { (song, bytes) ->
+            SelectableSongRow(song, selected = song.id in selected, detail = formatBytes(bytes)) {
+                if (song.id in selected) selected.remove(song.id) else selected.add(song.id)
+            }
+        }
+    }
+    val chosen = report.stale.filter { it.song.id in selected }
+    val chosenBytes = chosen.sumOf { it.bytes }
+    AnimatedVisibility(
+        visible = chosen.isNotEmpty(),
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut()
+    ) {
+        PrimaryButton(
+            "Удалить ${songCountAccusative(chosen.size)} · ${formatBytes(chosenBytes)}",
+            onClick = { onFree(chosen.map { it.song }, chosenBytes) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp)
+        )
+    }
+}
+
+/** The disk as a bar: music in the accent, the rest of what is used in grey. */
+@Composable
+private fun UsageBar(report: StorageReport, modifier: Modifier = Modifier) {
+    val colors = TuneTheme.colors
+    val total = report.totalBytes.coerceAtLeast(1).toFloat()
+    val used = ((report.totalBytes - report.freeBytes) / total).coerceIn(0f, 1f)
+    val music = (report.usedBytes / total).coerceIn(0.01f, used.coerceAtLeast(0.01f))
+    // Grows in from empty when the sheet opens.
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow)) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .clip(Capsule())
+            .background(colors.fill)
+            .drawBehind {
+                drawRect(colors.tertiaryLabel, size = size.copy(width = size.width * used * grow.value))
+                drawRect(colors.accent, size = size.copy(width = size.width * music * grow.value))
+            }
+    )
 }
 
 @Composable

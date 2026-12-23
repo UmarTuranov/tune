@@ -90,6 +90,9 @@ object Analytics {
 
     fun shareFile() = log("share_file")
 
+    /** [result]: synced, plain, missing or failed. */
+    fun lyricsShown(result: String) = log("lyrics_show", "result" to result)
+
     /**--------------------------------------------------------------------------------------------
      * Storage
      *-------------------------------------------------------------------------------------------*/

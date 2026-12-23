@@ -358,11 +358,16 @@ fun formatDuration(ms: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
-fun songCountLabel(count: Int): String {
+fun songCountLabel(count: Int): String = songCount(count, one = "песня")
+
+/** For "удалить …": "1 песню", "2 песни", "5 песен". */
+fun songCountAccusative(count: Int): String = songCount(count, one = "песню")
+
+private fun songCount(count: Int, one: String): String {
     val mod10 = count % 10
     val mod100 = count % 100
     val word = when {
-        mod10 == 1 && mod100 != 11 -> "песня"
+        mod10 == 1 && mod100 != 11 -> one
         mod10 in 2..4 && mod100 !in 12..14 -> "песни"
         else -> "песен"
     }

@@ -127,7 +127,7 @@ fun SongRow(
 
 /** Row used when choosing songs for a playlist. */
 @Composable
-fun SelectableSongRow(song: Song, selected: Boolean, onToggle: () -> Unit) {
+fun SelectableSongRow(song: Song, selected: Boolean, detail: String? = null, onToggle: () -> Unit) {
     val colors = TuneTheme.colors
     Row(
         Modifier
@@ -140,7 +140,10 @@ fun SelectableSongRow(song: Song, selected: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             SingleLine(song.title, TuneTheme.type.callout.copy(color = colors.label))
-            SingleLine(song.artist, TuneTheme.type.footnote.copy(color = colors.secondaryLabel))
+            SingleLine(
+                if (detail == null) song.artist else "${song.artist} · $detail",
+                TuneTheme.type.footnote.copy(color = colors.secondaryLabel)
+            )
         }
         Icon(
             if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,

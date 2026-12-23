@@ -12,8 +12,11 @@ import app.tune.convert.extractUrl
 import app.tune.data.Playlist
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import app.tune.lyrics.Lyrics
+import app.tune.player.NowPlaying
 import app.tune.storage.LibraryBackup
 import app.tune.storage.RestorePlan
+import app.tune.storage.StorageReport
 import app.tune.ui.components.songCountLabel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preview = app.preview
     val updater = app.updater
     val exporter = app.exporter
+
+    /** The text for the player; [durationMs] tells same-named songs apart, 0 when unknown. */
+    suspend fun lyricsFor(song: NowPlaying, durationMs: Long): Lyrics? {
+        val result = runCatching { app.lyrics.load(song.mediaId, song.title, song.artist, durationMs) }
+        Analytics.lyricsShown(
+            when {
+                result.isFailure -> "failed"
+                result.getOrNull() == null -> "missing"
+                result.getOrNull()?.synced == true -> "synced"
+                else -> "plain"
+            }
+        )
+        return result.getOrThrow()
+    }
 
     /**--------------------------------------------------------------------------------------------
      * Library
@@ -80,6 +97,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             File(song.filePath).delete()
             song.artworkPath?.let { File(it).delete() }
         }
+    }
+
+    fun deleteAll(songs: List<Song>) = songs.forEach(::delete)
+
+    suspend fun storageReport(): StorageReport = withContext(Dispatchers.IO) {
+        StorageReport.of(dao.allSongs(), File(getApplication<Application>().filesDir, "music"))
     }
 
     /**--------------------------------------------------------------------------------------------

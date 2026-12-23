@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -59,6 +61,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.media3.common.Player
+import app.tune.lyrics.Lyrics
 import app.tune.player.NowPlaying
 import app.tune.player.PlayerState
 import app.tune.ui.components.Artwork
@@ -100,9 +104,9 @@ import app.tune.ui.theme.TuneTheme
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
-private val OnArt = Color.White
-private val OnArtSecondary = Color.White.copy(alpha = 0.62f)
-private val FillOnArt = Color.White.copy(alpha = 0.14f)
+internal val OnArt = Color.White
+internal val OnArtSecondary = Color.White.copy(alpha = 0.62f)
+internal val FillOnArt = Color.White.copy(alpha = 0.14f)
 
 /**------------------------------------------------------------------------------------------------
  * Full-screen player
@@ -122,11 +126,14 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onMore: () -> Unit,
     onSound: () -> Unit,
+    loadLyrics: suspend (NowPlaying, Long) -> Lyrics?,
     previewStatus: TrackStatus? = null,
     onAddPreview: () -> Unit = {}
 ) {
     val song = state.nowPlaying ?: return
     val scope = rememberCoroutineScope()
+    var showLyrics by rememberSaveable { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(0f) }
     val dismissThreshold = with(density) { 140.dp.toPx() }
@@ -176,7 +183,38 @@ fun NowPlayingScreen(
         val transport = @Composable {
             TransportControls(state.isPlaying, state.isBuffering, onPrevious, onTogglePlay, onNext)
         }
-        val modeRow = @Composable { ModeRow(state, onToggleShuffle, onSound, onCycleRepeat) }
+        val modeRow = @Composable {
+            ModeRow(state, onToggleShuffle, onSound, onCycleRepeat, lyricsShown = showLyrics) {
+                haptic.performHapticFeedback(if (showLyrics) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                showLyrics = !showLyrics
+            }
+        }
+        // The cover, or the song's text in its place.
+        val stage = @Composable { modifier: Modifier, artAlignment: Alignment ->
+            AnimatedContent(
+                targetState = showLyrics,
+                transitionSpec = {
+                    (fadeIn(tween(320)) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(tween(180))
+                },
+                modifier = modifier,
+                label = "stage"
+            ) { lyrics ->
+                if (lyrics) {
+                    LyricsPane(
+                        song = song,
+                        durationMs = state.durationMs,
+                        positionMs = state.positionMs,
+                        loadLyrics = loadLyrics,
+                        onSeek = onSeek,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        BreathingArtwork(song, state.isPlaying, alignment = artAlignment)
+                    }
+                }
+            }
+        }
 
         Column(
             Modifier
@@ -198,7 +236,7 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Both halves lean to the middle, so a very wide screen leaves no gap between them.
-                    BreathingArtwork(song, state.isPlaying, Modifier.weight(1f), Alignment.CenterEnd)
+                    stage(Modifier.weight(1f), Alignment.CenterEnd)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         Column(Modifier.widthIn(max = 520.dp)) {
                             titleRow()
@@ -219,15 +257,15 @@ fun NowPlayingScreen(
                         .padding(horizontal = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(Modifier.weight(0.6f))
-                    BreathingArtwork(song, state.isPlaying)
-                    Spacer(Modifier.weight(0.5f))
+                    Spacer(Modifier.height(16.dp))
+                    stage(Modifier.weight(1f), Alignment.Center)
+                    Spacer(Modifier.height(28.dp))
                     titleRow()
                     Spacer(Modifier.height(22.dp))
                     seekBar()
-                    Spacer(Modifier.weight(0.4f))
+                    Spacer(Modifier.height(24.dp))
                     transport()
-                    Spacer(Modifier.weight(0.5f))
+                    Spacer(Modifier.height(24.dp))
                     modeRow()
                     Spacer(Modifier.height(18.dp))
                 }
@@ -565,10 +603,13 @@ private fun ModeRow(
     state: PlayerState,
     onToggleShuffle: () -> Unit,
     onSound: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onCycleRepeat: () -> Unit,
+    lyricsShown: Boolean? = null,
+    onLyrics: () -> Unit = {}
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         ModeButton(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, onToggleShuffle)
+        if (lyricsShown != null) ModeButton(Icons.Rounded.Lyrics, "Текст песни", lyricsShown, onLyrics)
         ModeButton(Icons.Rounded.GraphicEq, "Звук", active = false, onSound)
         ModeButton(
             if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
