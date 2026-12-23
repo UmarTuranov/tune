@@ -17,18 +17,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -42,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.tune.BuildConfig
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import app.tune.storage.RestorePlan
 import app.tune.ui.components.Artwork
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
@@ -56,12 +65,20 @@ import app.tune.ui.components.songCountLabel
 import app.tune.ui.screens.PlaylistCover
 import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
+import app.tune.youtube.YouTubeTrack
+import app.tune.youtube.isYouTubeVideoId
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 /** Everything that can float above the screens. */
 sealed interface Overlay {
     data class SongActions(val song: Song, val playlistId: Long?) : Overlay
+
+    data class LibraryActions(val songCount: Int) : Overlay
+    data class ConfirmRestore(val plan: RestorePlan) : Overlay
+
+    /** A YouTube song that is not saved: from search, "For you" or the player streaming it. */
+    data class TrackActions(val track: YouTubeTrack, val canHide: Boolean) : Overlay
     data class PickPlaylist(val songIds: List<Long>) : Overlay
     data class NewPlaylist(val songIds: List<Long>) : Overlay
     data class RenamePlaylist(val id: Long, val name: String) : Overlay
@@ -77,6 +94,70 @@ sealed interface Overlay {
  * Song
  *-----------------------------------------------------------------------------------------------*/
 
+/**------------------------------------------------------------------------------------------------
+ * Library
+ *-----------------------------------------------------------------------------------------------*/
+
+@Composable
+fun LibraryActionsContent(
+    overlay: Overlay.LibraryActions,
+    onExportAll: () -> Unit,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit
+) {
+    SheetHeader("Медиатека", songCountLabel(overlay.songCount))
+    SheetDivider()
+    if (overlay.songCount > 0) {
+        SheetAction("Сохранить всё в «Музыку»", Icons.Rounded.SaveAlt, onExportAll)
+        SheetAction("Создать резервную копию", Icons.Rounded.Backup, onBackup)
+    }
+    SheetAction("Восстановить из копии", Icons.Rounded.Restore, onRestore)
+}
+
+@Composable
+fun ConfirmRestoreContent(plan: RestorePlan, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val lines = buildList {
+        add(
+            if (plan.toDownload > 0) "Скачается ${songCountLabel(plan.toDownload)}, нужен интернет"
+            else "Всё уже скачано"
+        )
+        if (plan.present > 0) add("Уже в медиатеке: ${songCountLabel(plan.present)}")
+        if (plan.backup.playlists.isNotEmpty()) add("Плейлистов: ${plan.backup.playlists.size}")
+        if (plan.unavailable > 0) add("Не с YouTube, не восстановить: ${songCountLabel(plan.unavailable)}")
+    }
+    SheetHeader("Восстановить медиатеку?")
+    // Several facts, so not the header's one-line subtitle.
+    BasicText(
+        lines.joinToString("\n"),
+        style = TuneTheme.type.subheadline.copy(color = TuneTheme.colors.secondaryLabel),
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
+    )
+    SheetDivider()
+    SheetAction("Восстановить", Icons.Rounded.Restore, onConfirm)
+    SheetAction("Отменить", Icons.Rounded.RemoveCircleOutline, onCancel)
+}
+
+@Composable
+fun TrackActionsContent(
+    overlay: Overlay.TrackActions,
+    canSave: Boolean,
+    onSave: () -> Unit,
+    onOpenInYouTube: () -> Unit,
+    onShareLink: () -> Unit,
+    onHide: () -> Unit
+) {
+    val track = overlay.track
+    SheetHeader(track.title, track.artist) { Artwork(track.thumbnailUrl, track.title, size = 48.dp) }
+    SheetDivider()
+    if (canSave) SheetAction("Сохранить в медиатеку", Icons.Rounded.DownloadForOffline, onSave)
+    SheetAction("Открыть в YouTube", Icons.AutoMirrored.Rounded.OpenInNew, onOpenInYouTube)
+    SheetAction("Поделиться ссылкой", Icons.Rounded.Link, onShareLink)
+    if (overlay.canHide) {
+        SheetDivider()
+        SheetAction("Не интересно", Icons.Rounded.VisibilityOff, onHide)
+    }
+}
+
 @Composable
 fun SongActionsContent(
     overlay: Overlay.SongActions,
@@ -84,6 +165,10 @@ fun SongActionsContent(
     onAddToPlaylist: () -> Unit,
     onToggleFavorite: () -> Unit,
     onEdit: () -> Unit,
+    onOpenInYouTube: () -> Unit,
+    onShareLink: () -> Unit,
+    onShareFile: () -> Unit,
+    onExport: () -> Unit,
     onRemoveFromPlaylist: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -98,6 +183,13 @@ fun SongActionsContent(
         onToggleFavorite
     )
     SheetAction("Изменить название", Icons.Rounded.Edit, onEdit)
+    SheetDivider()
+    if (isYouTubeVideoId(song.sourceId)) {
+        SheetAction("Открыть в YouTube", Icons.AutoMirrored.Rounded.OpenInNew, onOpenInYouTube)
+        SheetAction("Поделиться ссылкой", Icons.Rounded.Link, onShareLink)
+    }
+    SheetAction("Поделиться файлом песни", Icons.Rounded.AudioFile, onShareFile)
+    SheetAction("Сохранить в «Музыку»", Icons.Rounded.SaveAlt, onExport)
     SheetDivider()
     if (overlay.playlistId != null) {
         SheetAction("Убрать из плейлиста", Icons.Rounded.RemoveCircleOutline, onRemoveFromPlaylist, destructive = true)

@@ -51,7 +51,7 @@ object Analytics {
      * Saving songs
      *-------------------------------------------------------------------------------------------*/
 
-    /** [via] is share (from YouTube), link (pasted), search, for_you or player. */
+    /** [via] is share (from YouTube), link (pasted), search, for_you, player or menu. */
     fun saveStarted(via: String, format: String) = log("song_save_start", "via" to via, "format" to format)
 
     fun saveFinished(format: String, seconds: Long, alreadySaved: Boolean) = log(
@@ -83,6 +83,30 @@ object Analytics {
     fun favorite(added: Boolean) = log(if (added) "favorite_add" else "favorite_remove")
 
     fun songDeleted() = log("song_delete")
+
+    fun openInYouTube() = log("open_youtube")
+
+    fun shareLink() = log("share_link")
+
+    fun shareFile() = log("share_file")
+
+    /**--------------------------------------------------------------------------------------------
+     * Storage
+     *-------------------------------------------------------------------------------------------*/
+
+    fun exportToMusic(saved: Int, failed: Int) = log(
+        "export_music",
+        "saved" to saved.toLong(),
+        "failed" to failed.toLong()
+    )
+
+    fun backupCreated(songCount: Int) = log("backup_create", "song_count" to songCount.toLong())
+
+    fun restoreStarted(songCount: Int, downloads: Int) = log(
+        "backup_restore",
+        "song_count" to songCount.toLong(),
+        "downloads" to downloads.toLong()
+    )
 
     /** [fromIdea] marks a playlist saved from a suggested idea. */
     fun playlistCreated(songCount: Int, fromIdea: Boolean) = log(

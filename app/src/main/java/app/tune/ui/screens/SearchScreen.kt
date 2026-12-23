@@ -111,6 +111,7 @@ fun SearchScreen(
     onSearch: (String) -> Unit,
     onClearSearch: () -> Unit,
     onPreview: (YouTubeTrack) -> Unit,
+    onTrackMore: (YouTubeTrack) -> Unit,
     onConvert: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDismiss: (String) -> Unit,
@@ -159,7 +160,7 @@ fun SearchScreen(
         if (search.query.isEmpty()) {
             item(key = "hint") { ShareHint() }
         } else {
-            searchResults(search, tasks, librarySourceIds, playbackOf, onPreview, onConvert, onPlaySaved)
+            searchResults(search, tasks, librarySourceIds, playbackOf, onPreview, onTrackMore, onConvert, onPlaySaved)
         }
 
         downloads(tasks, onCancel, onDismiss, onClearFinished, onPlaySong)
@@ -178,6 +179,7 @@ private fun LazyListScope.searchResults(
     librarySourceIds: Set<String>,
     playbackOf: (videoId: String) -> TrackPlayback,
     onPreview: (YouTubeTrack) -> Unit,
+    onTrackMore: (YouTubeTrack) -> Unit,
     onConvert: (String) -> Unit,
     onPlaySaved: (videoId: String) -> Unit
 ) {
@@ -195,7 +197,8 @@ private fun LazyListScope.searchResults(
                 showDivider = index < search.results.lastIndex,
                 onClick = { if (status == TrackStatus.Saved) onPlaySaved(item.videoId) else onPreview(item) },
                 onAdd = { onConvert(item.url) },
-                modifier = Modifier.animateItem()
+                modifier = Modifier.animateItem(),
+                onLongClick = { onTrackMore(item) }
             )
         }
     }

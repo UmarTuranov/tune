@@ -166,7 +166,7 @@ fun NowPlayingScreen(
         val titleRow = @Composable {
             TitleRow(song) {
                 if (previewStatus != null) {
-                    AddPreviewButton(previewStatus, onAddPreview)
+                    PreviewButtons(previewStatus, onAddPreview, onMore)
                 } else {
                     SongButtons(isFavorite, onToggleFavorite, onMore)
                 }
@@ -295,7 +295,7 @@ fun NowPlayingPanel(
             Spacer(Modifier.height(20.dp))
             TitleRow(song) {
                 if (previewStatus != null) {
-                    AddPreviewButton(previewStatus, onAddPreview)
+                    PreviewButtons(previewStatus, onAddPreview, onMore)
                 } else {
                     SongButtons(isFavorite, onToggleFavorite, onMore)
                 }
@@ -414,14 +414,28 @@ private fun SongButtons(isFavorite: Boolean, onToggleFavorite: () -> Unit, onMor
             }
         }
         Spacer(Modifier.width(10.dp))
-        CircleButton(
-            onClick = onMore,
-            contentDescription = "Ещё",
-            size = 40.dp,
-            container = FillOnArt
-        ) {
-            Icon(Icons.Rounded.MoreHoriz, null, tint = OnArt, size = 22.dp)
-        }
+        MoreButton(onMore)
+    }
+}
+
+@Composable
+private fun PreviewButtons(status: TrackStatus, onAdd: () -> Unit, onMore: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AddPreviewButton(status, onAdd)
+        Spacer(Modifier.width(10.dp))
+        MoreButton(onMore)
+    }
+}
+
+@Composable
+private fun MoreButton(onMore: () -> Unit) {
+    CircleButton(
+        onClick = onMore,
+        contentDescription = "Ещё",
+        size = 40.dp,
+        container = FillOnArt
+    ) {
+        Icon(Icons.Rounded.MoreHoriz, null, tint = OnArt, size = 22.dp)
     }
 }
 

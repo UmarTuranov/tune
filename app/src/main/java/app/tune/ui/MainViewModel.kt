@@ -2,6 +2,7 @@ package app.tune.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.tune.TuneApp
@@ -11,6 +12,9 @@ import app.tune.convert.extractUrl
 import app.tune.data.Playlist
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import app.tune.storage.LibraryBackup
+import app.tune.storage.RestorePlan
+import app.tune.ui.components.songCountLabel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -34,6 +39,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val search = app.search
     val preview = app.preview
     val updater = app.updater
+    val exporter = app.exporter
 
     /**--------------------------------------------------------------------------------------------
      * Library
@@ -110,7 +116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString(KEY_FORMAT, format.name).apply()
     }
 
-    /** [via] says where the save started, for analytics: share, link, search, for_you or player. */
+    /** [via] says where the save started, for analytics: share, link, search, for_you, player or menu. */
     fun convert(url: String, via: String) {
         Analytics.saveStarted(via, _format.value.analyticsName)
         converter.convert(url.trim(), _format.value)
@@ -132,6 +138,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         convert(url, via = "share")
         _pendingShare.value = true
     }
+
+    /**--------------------------------------------------------------------------------------------
+     * Backup
+     *-------------------------------------------------------------------------------------------*/
+
+    /** Writes the backup to the file the user picked; [onDone] gets the message to show. */
+    fun writeBackup(uri: Uri, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                runCatching {
+                    val backup = LibraryBackup.from(dao)
+                    val resolver = getApplication<Application>().contentResolver
+                    checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(backup.toJson().toByteArray()) }
+                    Analytics.backupCreated(backup.songs.size)
+                    "Копия сохранена: ${songCountLabel(backup.songs.size)}"
+                }.getOrElse { "Не удалось сохранить копию" }
+            }
+            onDone(message)
+        }
+    }
+
+    /** Reads a picked file; [onResult] gets the plan to confirm, or null when it is not a backup. */
+    fun readBackup(uri: Uri, onResult: (RestorePlan?) -> Unit) {
+        viewModelScope.launch {
+            val plan = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = getApplication<Application>().contentResolver
+                    val text = checkNotNull(resolver.openInputStream(uri)).use { it.bufferedReader().readText() }
+                    LibraryBackup.parse(text)?.let { app.restorer.plan(it) }
+                }.getOrNull()
+            }
+            onResult(plan)
+        }
+    }
+
+    fun restore(plan: RestorePlan) = app.restorer.start(plan, _format.value)
 
     private fun io(block: suspend () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) { block() }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -51,13 +52,18 @@ fun LibraryScreen(
     onPlay: (queue: List<Song>, index: Int, shuffle: Boolean) -> Unit,
     onPlayStation: () -> Unit,
     onSongMore: (Song) -> Unit,
-    onAddClick: () -> Unit
+    onAddClick: () -> Unit,
+    onMoreClick: () -> Unit
 ) {
     val colors = TuneTheme.colors
     val isWide = LocalWindowLayout.current.isWide
     ScrollScaffold(
         title = "Медиатека",
         actions = {
+            CircleButton(onClick = onMoreClick, contentDescription = "Медиатека: экспорт и резервная копия") {
+                Icon(Icons.Rounded.MoreHoriz, null, tint = colors.label)
+            }
+            Spacer(Modifier.width(8.dp))
             CircleButton(onClick = onAddClick, contentDescription = "Добавить музыку") {
                 Icon(Icons.Rounded.Add, null, tint = colors.label)
             }

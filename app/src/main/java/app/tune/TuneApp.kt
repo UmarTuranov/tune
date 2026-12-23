@@ -10,6 +10,8 @@ import app.tune.data.TuneDatabase
 import app.tune.player.PlayerController
 import app.tune.recommend.Recommender
 import app.tune.search.SongSearch
+import app.tune.storage.LibraryRestorer
+import app.tune.storage.MusicExporter
 import app.tune.update.UpdateNotifications
 import app.tune.update.Updater
 import app.tune.youtube.YouTubeCatalog
@@ -35,6 +37,8 @@ class TuneApp : Application() {
     val preview by lazy { YouTubePreview(youTube, player, appScope) }
     val updateNotifications by lazy { UpdateNotifications(this) }
     val updater by lazy { Updater(this, updateNotifications, appScope) }
+    val exporter by lazy { MusicExporter(this, converter, appScope) }
+    val restorer by lazy { LibraryRestorer(this, database.dao(), converter, appScope) }
 
     override fun onCreate() {
         super.onCreate()
@@ -42,5 +46,6 @@ class TuneApp : Application() {
         AppVisibility.register(this)
         converter.warmUp()
         appScope.launch(Dispatchers.IO) { TitleCleanup.runOnce(this@TuneApp, database.dao()) }
+        restorer.watch()
     }
 }

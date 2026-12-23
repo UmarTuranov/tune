@@ -47,6 +47,26 @@ interface TuneDao {
     @Query("UPDATE songs SET play_count = play_count + 1, last_played_at = :playedAt WHERE id = :id")
     suspend fun recordPlay(id: Long, playedAt: Long)
 
+    /** A song from a backup gets back the name, favorite, plays and place it had. */
+    @Query(
+        """
+        UPDATE songs SET title = :title, artist = :artist, is_favorite = :favorite,
+            play_count = MAX(play_count, :playCount),
+            last_played_at = COALESCE(:lastPlayedAt, last_played_at),
+            added_at = :addedAt
+        WHERE id = :id
+        """
+    )
+    suspend fun restoreSong(
+        id: Long,
+        title: String,
+        artist: String,
+        favorite: Boolean,
+        playCount: Int,
+        lastPlayedAt: Long?,
+        addedAt: Long
+    )
+
     @Query(
         """
         SELECT p.*,
@@ -74,6 +94,12 @@ interface TuneDao {
     )
     fun observePlaylistSongs(playlistId: Long): Flow<List<Song>>
 
+    @Query("SELECT * FROM playlists ORDER BY created_at")
+    suspend fun allPlaylists(): List<Playlist>
+
+    @Query("SELECT song_id FROM playlist_songs WHERE playlist_id = :playlistId ORDER BY position")
+    suspend fun playlistSongIds(playlistId: Long): List<Long>
+
     @Insert
     suspend fun insertPlaylist(playlist: Playlist): Long
 
@@ -91,6 +117,15 @@ interface TuneDao {
 
     @Query("DELETE FROM playlist_songs WHERE playlist_id = :playlistId AND song_id = :songId")
     suspend fun removeFromPlaylist(playlistId: Long, songId: Long)
+
+    @Query("DELETE FROM playlist_songs WHERE playlist_id = :playlistId")
+    suspend fun clearPlaylist(playlistId: Long)
+
+    @Transaction
+    suspend fun replacePlaylistSongs(playlistId: Long, songIds: List<Long>) {
+        clearPlaylist(playlistId)
+        songIds.forEachIndexed { position, songId -> insertPlaylistSong(PlaylistSong(playlistId, songId, position)) }
+    }
 
     @Transaction
     suspend fun appendToPlaylist(playlistId: Long, songIds: List<Long>) {

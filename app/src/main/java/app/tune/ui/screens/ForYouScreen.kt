@@ -52,7 +52,7 @@ fun ForYouScreen(
     playbackOf: (videoId: String) -> TrackPlayback,
     onPreview: (YouTubeTrack) -> Unit,
     onAdd: (YouTubeTrack) -> Unit,
-    onHide: (YouTubeTrack) -> Unit,
+    onTrackMore: (YouTubeTrack) -> Unit,
     onPlaySaved: (videoId: String) -> Unit,
     onGoToSearch: () -> Unit
 ) {
@@ -103,7 +103,7 @@ fun ForYouScreen(
                         onClick = { if (status == TrackStatus.Saved) onPlaySaved(item.videoId) else onPreview(item) },
                         onAdd = { onAdd(item) },
                         modifier = Modifier.animateItem(),
-                        onLongClick = { onHide(item) }
+                        onLongClick = { onTrackMore(item) }
                     )
                 }
                 item(key = "hint") { HideHint() }
@@ -154,7 +154,7 @@ private fun Header(state: RecommendationsState, canAddAll: Boolean, onAddAll: ()
 @Composable
 private fun HideHint() {
     SingleLine(
-        "Удерживайте песню, чтобы скрыть её из подборки",
+        "Удерживайте песню, чтобы открыть меню",
         TuneTheme.type.footnote.copy(color = TuneTheme.colors.tertiaryLabel),
         Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
     )

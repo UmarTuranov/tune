@@ -1,6 +1,9 @@
 package app.tune.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -54,6 +57,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,6 +70,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,6 +83,9 @@ import app.tune.data.PlaylistSummary
 import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mixes
+import app.tune.share.shareAudioFile
+import app.tune.share.shareYouTubeLink
+import app.tune.storage.ExportState
 import app.tune.ui.components.BottomSheet
 import app.tune.ui.components.DockPadding
 import app.tune.ui.components.FloatingDock
@@ -89,6 +97,7 @@ import app.tune.ui.components.SidePlayerWidth
 import app.tune.ui.components.SideRail
 import app.tune.ui.components.SideRailSpace
 import app.tune.ui.components.TabStrip
+import app.tune.ui.components.TrackStatus
 import app.tune.ui.components.WindowLayout
 import app.tune.ui.components.songCountLabel
 import app.tune.ui.components.trackPlayback
@@ -106,7 +115,10 @@ import app.tune.ui.screens.SearchScreen
 import app.tune.ui.theme.TuneTheme
 import app.tune.update.UpdateState
 import app.tune.youtube.YouTubeTrack
+import app.tune.youtube.openInYouTube
+import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TAB_LIBRARY = 0
 private const val TAB_FOR_YOU = 1
@@ -185,6 +197,10 @@ private fun TuneContent(vm: MainViewModel) {
     LaunchedEffect(playerExpanded) {
         if (playerExpanded) focusManager.clearFocus()
     }
+    // A sheet would open under the keyboard.
+    LaunchedEffect(overlay) {
+        if (overlay != null) focusManager.clearFocus()
+    }
     LaunchedEffect(player.nowPlaying == null) {
         if (player.nowPlaying == null) playerExpanded = false
     }
@@ -223,6 +239,10 @@ private fun TuneContent(vm: MainViewModel) {
         Mixes.playlistIdeas(songs, playlists.map { it.playlist.name }, System.currentTimeMillis())
     }
     val showSongActions: (Song, Long?) -> Unit = { song, playlistId -> overlay = Overlay.SongActions(song, playlistId) }
+    val showTrackActions: (YouTubeTrack, Boolean) -> Unit = { track, canHide ->
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        overlay = Overlay.TrackActions(track, canHide)
+    }
 
     val layout = LocalWindowLayout.current
     val isWide = layout.isWide
@@ -234,6 +254,18 @@ private fun TuneContent(vm: MainViewModel) {
         end = cutout.calculateEndPadding(direction) + if (layout.hasSidePlayer) SidePlayerSpace else 0.dp
     )
     val currentSong = songs.firstOrNull { it.id == player.nowPlaying?.songId }
+    // "More" in the player: the saved song's actions, or the streamed song's while it plays unsaved.
+    val showPlayerActions = {
+        val playing = player.nowPlaying
+        val previewId = playing?.previewVideoId
+        when {
+            currentSong != null -> showSongActions(currentSong, null)
+            playing != null && previewId != null -> overlay = Overlay.TrackActions(
+                YouTubeTrack(previewId, playing.title, playing.artist, durationMs = 0),
+                canHide = false
+            )
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
@@ -294,7 +326,8 @@ private fun TuneContent(vm: MainViewModel) {
                                 playFrom("wave")(Mixes.station(songs, System.currentTimeMillis()), 0, false)
                             },
                             onSongMore = { showSongActions(it, null) },
-                            onAddClick = { tab = TAB_SEARCH }
+                            onAddClick = { tab = TAB_SEARCH },
+                            onMoreClick = { overlay = Overlay.LibraryActions(songs.size) }
                         )
                         currentTab == TAB_FOR_YOU -> ForYouScreen(
                             state = recommendations,
@@ -306,7 +339,7 @@ private fun TuneContent(vm: MainViewModel) {
                             playbackOf = playbackOf,
                             onPreview = vm.preview::play,
                             onAdd = { vm.convert(it.url, via = "for_you") },
-                            onHide = { vm.recommender.hide(it.videoId) },
+                            onTrackMore = { showTrackActions(it, true) },
                             onPlaySaved = playSaved,
                             onGoToSearch = { tab = TAB_SEARCH }
                         )
@@ -333,6 +366,7 @@ private fun TuneContent(vm: MainViewModel) {
                             onSearch = vm.search::search,
                             onClearSearch = vm.search::clear,
                             onPreview = vm.preview::play,
+                            onTrackMore = { showTrackActions(it, false) },
                             onConvert = { url ->
                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 vm.convert(url, via = if (search.results.any { it.url == url }) "search" else "link")
@@ -378,7 +412,7 @@ private fun TuneContent(vm: MainViewModel) {
                         onToggleShuffle = vm.player::toggleShuffle,
                         onCycleRepeat = vm.player::cycleRepeat,
                         onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
-                        onMore = { currentSong?.let { showSongActions(it, null) } },
+                        onMore = showPlayerActions,
                         onSound = { overlay = Overlay.Sound },
                         previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
                         onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it), via = "player") } },
@@ -419,7 +453,7 @@ private fun TuneContent(vm: MainViewModel) {
                     onToggleShuffle = vm.player::toggleShuffle,
                     onCycleRepeat = vm.player::cycleRepeat,
                     onToggleFavorite = { currentSong?.let(vm::toggleFavorite) },
-                    onMore = { currentSong?.let { showSongActions(it, null) } },
+                    onMore = showPlayerActions,
                     onSound = { overlay = Overlay.Sound },
                     previewStatus = previewId?.let { trackStatus(it, tasks, librarySourceIds) },
                     onAddPreview = { previewId?.let { vm.convert(YouTubeTrack.urlOf(it), via = "player") } }
@@ -603,7 +637,57 @@ private fun Overlays(
     onPlaylistDeleted: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val dismiss = { onChange(null) }
+    val tasks by vm.converter.tasks.collectAsState()
+    val librarySourceIds = remember(songs) { songs.mapTo(HashSet()) { it.sourceId } }
+    val scope = rememberCoroutineScope()
+    val exportState by vm.exporter.state.collectAsState()
+    var exportQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    // Android 8 and 9 ask for storage access once; the songs wait for the answer.
+    val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.exporter.export(exportQueue) else onToast("Без доступа к памяти не сохранить")
+        exportQueue = emptyList()
+    }
+    val exportSongs = { list: List<Song> ->
+        if (vm.exporter.needsPermission) {
+            exportQueue = list
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            vm.exporter.export(list)
+        }
+    }
+    LaunchedEffect(exportState) {
+        when (val state = exportState) {
+            is ExportState.Running ->
+                if (state.done == 0) onToast("Сохраняю в «Музыку»: ${songCountLabel(state.total)}")
+            is ExportState.Finished -> {
+                onToast(exportMessage(state))
+                vm.exporter.acknowledge()
+            }
+            ExportState.Idle -> Unit
+        }
+    }
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
+        uri?.let { vm.writeBackup(it, onToast) }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let {
+            vm.readBackup(it) { plan ->
+                if (plan != null) onChange(Overlay.ConfirmRestore(plan)) else onToast("Это не резервная копия Tune")
+            }
+        }
+    }
+    val shareLink = { title: String, artist: String, videoId: String ->
+        dismiss()
+        Analytics.shareLink()
+        shareYouTubeLink(context, title, artist, videoId)
+    }
+    val openTrackInYouTube = { videoId: String ->
+        dismiss()
+        Analytics.openInYouTube()
+        if (!openInYouTube(context, videoId)) onToast("Не удалось открыть YouTube")
+    }
     // Keep the last sheet's content while it animates out.
     var lastSheet by remember { mutableStateOf<Overlay?>(null) }
     val isSheet = overlay != null && overlay !is Overlay.NewPlaylist &&
@@ -628,11 +712,68 @@ private fun Overlays(
                         dismiss()
                     },
                     onEdit = { onChange(Overlay.EditSong(song)) },
+                    onOpenInYouTube = { openTrackInYouTube(song.sourceId) },
+                    onShareLink = { shareLink(song.title, song.artist, song.sourceId) },
+                    onShareFile = {
+                        dismiss()
+                        Analytics.shareFile()
+                        scope.launch {
+                            if (!shareAudioFile(context, song)) onToast("Файл песни не найден")
+                        }
+                    },
+                    onExport = {
+                        dismiss()
+                        exportSongs(listOf(song))
+                    },
                     onRemoveFromPlaylist = {
                         sheet.playlistId?.let { vm.removeFromPlaylist(it, song.id) }
                         dismiss()
                     },
                     onDelete = { onChange(Overlay.ConfirmDeleteSong(song)) }
+                )
+            }
+            is Overlay.LibraryActions -> LibraryActionsContent(
+                overlay = sheet,
+                onExportAll = {
+                    dismiss()
+                    exportSongs(songs)
+                },
+                onBackup = {
+                    dismiss()
+                    createBackup.launch("tune-backup-${LocalDate.now()}.json")
+                },
+                onRestore = {
+                    dismiss()
+                    openBackup.launch(arrayOf(BACKUP_MIME, "text/plain", "application/octet-stream"))
+                }
+            )
+            is Overlay.ConfirmRestore -> ConfirmRestoreContent(
+                plan = sheet.plan,
+                onConfirm = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    vm.restore(sheet.plan)
+                    onToast(if (sheet.plan.toDownload > 0) "Песни скачиваются во вкладке «Поиск»" else "Медиатека восстановлена")
+                    dismiss()
+                },
+                onCancel = dismiss
+            )
+            is Overlay.TrackActions -> {
+                val track = sheet.track
+                TrackActionsContent(
+                    overlay = sheet,
+                    canSave = trackStatus(track.videoId, tasks, librarySourceIds) == TrackStatus.New,
+                    onSave = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        vm.convert(track.url, via = "menu")
+                        onToast("Сохраняется в медиатеку")
+                        dismiss()
+                    },
+                    onOpenInYouTube = { openTrackInYouTube(track.videoId) },
+                    onShareLink = { shareLink(track.title, track.artist, track.videoId) },
+                    onHide = {
+                        vm.recommender.hide(track.videoId)
+                        dismiss()
+                    }
                 )
             }
             is Overlay.ConfirmDeleteSong -> ConfirmDeleteContent(
@@ -685,6 +826,15 @@ private fun Overlays(
     }
 
     InputDialogs(overlay, vm, onChange, onToast)
+}
+
+private const val BACKUP_MIME = "application/json"
+
+private fun exportMessage(state: ExportState.Finished): String = when {
+    state.failed > 0 && state.saved == 0 && state.skipped == 0 -> "Не удалось сохранить в «Музыку»"
+    state.failed > 0 -> "Сохранено: ${songCountLabel(state.saved)}, с ошибкой: ${state.failed}"
+    state.saved == 0 -> "Уже есть в Music/Tune"
+    else -> "Сохранено в Music/Tune: ${songCountLabel(state.saved)}"
 }
 
 private data class DialogSpec(
