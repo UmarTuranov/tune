@@ -29,6 +29,7 @@ import app.tune.data.Song
 import app.tune.player.PlayerState
 import app.tune.recommend.Mix
 import app.tune.storage.BackupNudge
+import app.tune.ui.components.BadgeDot
 import app.tune.ui.components.CircleButton
 import app.tune.ui.components.EmptyState
 import app.tune.ui.components.Icon
@@ -50,6 +51,7 @@ fun LibraryScreen(
     stationCovers: List<String>,
     mixes: List<Mix>,
     backupNudge: BackupNudge?,
+    backupBehind: Boolean,
     onQueryChange: (String) -> Unit,
     onPlay: (queue: List<Song>, index: Int, shuffle: Boolean) -> Unit,
     onPlayStation: () -> Unit,
@@ -64,8 +66,18 @@ fun LibraryScreen(
     ScrollScaffold(
         title = "Медиатека",
         actions = {
-            CircleButton(onClick = onMoreClick, contentDescription = "Медиатека: экспорт и резервная копия") {
-                Icon(Icons.Rounded.MoreHoriz, null, tint = colors.label)
+            Box {
+                CircleButton(
+                    onClick = onMoreClick,
+                    contentDescription = if (backupBehind) {
+                        "Медиатека: резервную копию пора обновить"
+                    } else {
+                        "Медиатека: экспорт и резервная копия"
+                    }
+                ) {
+                    Icon(Icons.Rounded.MoreHoriz, null, tint = colors.label)
+                }
+                BadgeDot(backupBehind)
             }
             Spacer(Modifier.width(8.dp))
             CircleButton(onClick = onAddClick, contentDescription = "Добавить музыку") {

@@ -99,6 +99,19 @@ class Converter(
         ConversionWorker.enqueue(context, task)
     }
 
+    /** A failure may be YouTube outrunning yt-dlp: with a newer one installed, try once more. */
+    private suspend fun runUpdatingOnFailure(task: ConversionTask) {
+        try {
+            run(task)
+        } catch (error: Exception) {
+            if (error is CancellationException || !error.mayBeOutdatedEngine()) throw error
+            val updated = engineMutex.withLock { updateYtDlp() }
+            if (!updated) throw error
+            currentCoroutineContext().ensureActive()
+            run(task)
+        }
+    }
+
     fun cancel(taskId: String) {
         ConversionWorker.cancel(context, taskId)
         YoutubeDL.getInstance().destroyProcessById(taskId)
@@ -116,7 +129,8 @@ class Converter(
         }
         val startedAt = SystemClock.elapsedRealtime()
         supervisorScope {
-            val work = async(Dispatchers.IO) { run(ConversionTask(id = taskId, url = url, format = format)) }
+            val task = ConversionTask(id = taskId, url = url, format = format)
+            val work = async(Dispatchers.IO) { runUpdatingOnFailure(task) }
             try {
                 work.await()
                 val done = _tasks.value.firstOrNull { it.id == taskId }?.stage as? ConversionStage.Done
@@ -164,6 +178,7 @@ class Converter(
 
     private suspend fun run(task: ConversionTask) {
         ensureEngine()
+        engineMutex.withLock { refreshYtDlpIfStale() }
         val ytdl = YoutubeDL.getInstance()
 
         val info = withFastClient { args ->
@@ -239,12 +254,25 @@ class Converter(
         }
     }
 
+    /**
+     * Keeps yt-dlp fresh: YouTube breaks old versions within weeks, and the one bundled in
+     * the app is months old. A failed check (no network yet) is tried again soon, not tomorrow.
+     */
     private fun refreshYtDlpIfStale() {
         val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
-        val lastUpdate = prefs.getLong(KEY_LAST_UPDATE, 0)
-        if (System.currentTimeMillis() - lastUpdate < UPDATE_INTERVAL_MS) return
-        runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE) }
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong(KEY_LAST_UPDATE, 0) < UPDATE_INTERVAL_MS) return
+        if (now - prefs.getLong(KEY_LAST_ATTEMPT, 0) < RETRY_INTERVAL_MS) return
+        updateYtDlp()
+    }
+
+    /** True when a newer yt-dlp was installed. */
+    private fun updateYtDlp(): Boolean {
+        val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
+        prefs.edit().putLong(KEY_LAST_ATTEMPT, System.currentTimeMillis()).apply()
+        return runCatching { YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel._STABLE) }
             .onSuccess { prefs.edit().putLong(KEY_LAST_UPDATE, System.currentTimeMillis()).apply() }
+            .getOrNull() == YoutubeDL.UpdateStatus.DONE
     }
 
     /**
@@ -263,6 +291,13 @@ class Converter(
 
     private fun updateTask(id: String, transform: ConversionTask.() -> ConversionTask) {
         _tasks.update { tasks -> tasks.map { if (it.id == id) it.transform() else it } }
+    }
+
+    /** Errors a newer yt-dlp can fix, unlike a private video or a missing network. */
+    private fun Throwable.mayBeOutdatedEngine(): Boolean {
+        val text = message.orEmpty()
+        return listOf("Private video", "Unsupported URL", "Unable to resolve host", "network")
+            .none { text.contains(it, ignoreCase = true) }
     }
 
     private fun Throwable.readableMessage(): String {
@@ -289,6 +324,8 @@ class Converter(
          */
         const val FAST_YOUTUBE_CLIENT = "youtube:player_client=visionos;player_skip=js"
         const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
+        const val KEY_LAST_ATTEMPT = "ytdlp_last_attempt"
+        const val RETRY_INTERVAL_MS = 15 * 60 * 1000L
     }
 }
 

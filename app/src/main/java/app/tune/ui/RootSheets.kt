@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -57,12 +58,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tune.BuildConfig
 import app.tune.data.PlaylistSummary
 import app.tune.data.Song
+import app.tune.storage.BackupNudge
 import app.tune.storage.BackupRecord
 import app.tune.storage.RestorePlan
 import app.tune.storage.StorageReport
@@ -95,7 +98,7 @@ import java.util.Locale
 sealed interface Overlay {
     data class SongActions(val song: Song, val playlistId: Long?) : Overlay
 
-    data class LibraryActions(val songCount: Int) : Overlay
+    data class LibraryActions(val songCount: Int, val backup: BackupNudge?) : Overlay
     data object Storage : Overlay
     data class ConfirmFreeSpace(val songs: List<Song>, val bytes: Long) : Overlay
     data class ConfirmRestore(val plan: RestorePlan) : Overlay
@@ -136,9 +139,31 @@ fun LibraryActionsContent(
     if (overlay.songCount > 0) {
         SheetAction("Место на телефоне", Icons.Rounded.SdStorage, onStorage)
         SheetAction("Сохранить всё в «Музыку»", Icons.Rounded.SaveAlt, onExportAll)
-        SheetAction("Создать резервную копию", Icons.Rounded.Backup, onBackup)
+        when (val nudge = overlay.backup) {
+            is BackupNudge.Outdated -> SheetAction("Обновить резервную копию", Icons.Rounded.Backup, onBackup) {
+                CountBadge("+${nudge.missing}")
+            }
+            is BackupNudge.FirstCopy -> SheetAction("Создать резервную копию", Icons.Rounded.Backup, onBackup) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(TuneTheme.colors.red))
+            }
+            null -> SheetAction("Создать резервную копию", Icons.Rounded.Backup, onBackup)
+        }
     }
     SheetAction("Восстановить из копии", Icons.Rounded.Restore, onRestore)
+}
+
+/** How many songs wait for the backup, on the menu row that updates it. */
+@Composable
+private fun CountBadge(text: String) {
+    val colors = TuneTheme.colors
+    Box(
+        Modifier
+            .clip(Capsule())
+            .background(colors.red)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        BasicText(text, style = TuneTheme.type.footnote.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+    }
 }
 
 /** Where the backup goes: a file Tune can rewrite, or an app it is sent to. */

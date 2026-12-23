@@ -173,6 +173,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val backupNudge: StateFlow<BackupNudge?> = combine(songs, app.backups.record, app.backups::nudge)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The backup is behind, whether or not its card was hidden: a badge on the library menu. */
+    val backupBehind: StateFlow<BackupNudge?> =
+        combine(songs, app.backups.record) { songs, record -> app.backups.nudge(songs, record, includeSnoozed = true) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun snoozeBackup(nudge: BackupNudge) = app.backups.snooze(nudge)
 
     val backupRecord: StateFlow<BackupRecord> = app.backups.record

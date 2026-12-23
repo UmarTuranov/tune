@@ -96,14 +96,15 @@ class BackupTracker(private val context: Context) {
         }
     }
 
-    fun nudge(songs: List<Song>, record: BackupRecord): BackupNudge? {
+    /** [includeSnoozed]: also when the card was hidden, for the badge that stays meanwhile. */
+    fun nudge(songs: List<Song>, record: BackupRecord, includeSnoozed: Boolean = false): BackupNudge? {
         val missing = songs.count { it.sourceId !in record.sourceIds }
         val nudge = when {
             record.place == null -> if (songs.size >= FIRST_COPY_MIN_SONGS) BackupNudge.FirstCopy(missing) else null
             missing >= OUTDATED_MIN_SONGS -> BackupNudge.Outdated(missing, record.place)
             else -> null
         }
-        val snoozed = record.snoozedAt > 0 && missing < record.snoozedAt + SNOOZE_SONGS
+        val snoozed = !includeSnoozed && record.snoozedAt > 0 && missing < record.snoozedAt + SNOOZE_SONGS
         return nudge.takeUnless { snoozed }
     }
 

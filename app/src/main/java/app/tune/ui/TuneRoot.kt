@@ -185,6 +185,7 @@ private fun TuneContent(vm: MainViewModel) {
         uri?.let { vm.writeBackup(it, showToast) }
     }
     val backupNudge by vm.backupNudge.collectAsStateWithLifecycle()
+    val backupBehind by vm.backupBehind.collectAsStateWithLifecycle()
     var dockCollapsed by remember { mutableStateOf(false) }
     val dockScroll = rememberDockScroll { dockCollapsed = it }
     // A new screen starts with the full dock.
@@ -333,6 +334,7 @@ private fun TuneContent(vm: MainViewModel) {
                             stationCovers = stationCovers,
                             mixes = mixes,
                             backupNudge = backupNudge,
+                            backupBehind = backupBehind != null,
                             onQueryChange = vm::setQuery,
                             onPlay = playFrom("library"),
                             onPlayStation = {
@@ -341,7 +343,7 @@ private fun TuneContent(vm: MainViewModel) {
                             },
                             onSongMore = { showSongActions(it, null) },
                             onAddClick = { tab = TAB_SEARCH },
-                            onMoreClick = { overlay = Overlay.LibraryActions(songs.size) },
+                            onMoreClick = { overlay = Overlay.LibraryActions(songs.size, backupBehind) },
                             onBackup = { nudge ->
                                 when (nudge) {
                                     is BackupNudge.FirstCopy -> overlay = Overlay.BackupTarget
@@ -769,7 +771,12 @@ private fun Overlays(
                     exportSongs(songs)
                 },
                 onBackup = {
-                    onChange(Overlay.BackupTarget)
+                    if (sheet.backup is BackupNudge.Outdated) {
+                        dismiss()
+                        vm.updateBackup(onDone = onToast, onChoose = { onChange(Overlay.BackupTarget) })
+                    } else {
+                        onChange(Overlay.BackupTarget)
+                    }
                 },
                 onRestore = {
                     dismiss()

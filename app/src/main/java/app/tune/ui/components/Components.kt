@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -138,6 +139,33 @@ fun CircleButton(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
         content = content
+    )
+}
+
+/** A dot over a button's corner that something waits; it pops in and out with a spring. */
+@Composable
+fun BoxScope.BadgeDot(visible: Boolean) {
+    val colors = TuneTheme.colors
+    val scale by animateFloatAsState(
+        if (visible) 1f else 0f,
+        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+        label = "badge"
+    )
+    if (scale == 0f) return
+    Box(
+        Modifier
+            .align(Alignment.TopEnd)
+            .offset(x = 1.dp, y = (-1).dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .size(12.dp)
+            .clip(CircleShape)
+            .background(colors.background)
+            .padding(2.dp)
+            .clip(CircleShape)
+            .background(colors.red)
     )
 }
 

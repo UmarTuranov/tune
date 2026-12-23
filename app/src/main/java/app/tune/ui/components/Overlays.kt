@@ -157,7 +157,8 @@ fun SheetAction(
     title: String,
     icon: ImageVector,
     onClick: () -> Unit,
-    destructive: Boolean = false
+    destructive: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val colors = TuneTheme.colors
     val tint = if (destructive) colors.red else colors.label
@@ -174,6 +175,7 @@ fun SheetAction(
         Icon(icon, null, tint = tint, size = 22.dp)
         Spacer(Modifier.width(16.dp))
         BasicText(title, style = TuneTheme.type.body.copy(color = tint), modifier = Modifier.weight(1f))
+        trailing?.invoke()
     }
 }
 
