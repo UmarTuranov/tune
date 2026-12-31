@@ -531,23 +531,27 @@ private fun AddPreviewButton(status: TrackStatus, onAdd: () -> Unit) {
 private fun SeekBar(state: PlayerState, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
-    val duration = state.durationMs.coerceAtLeast(1)
+    val duration = state.durationMs
     val position = if (dragging) (dragValue * duration).toLong() else state.positionMs
+
+    // Without a length there is no telling what spot was meant.
+    fun seekTo(fraction: Float) {
+        if (duration > 0) onSeek((fraction * duration).toLong())
+    }
 
     Column(Modifier.fillMaxWidth()) {
         TuneSlider(
-            value = { if (dragging) dragValue else state.positionMs.toFloat() / duration },
+            value = { if (dragging) dragValue else state.progress },
             onValueChange = { value ->
                 dragValue = value
-                if (!dragging) onSeek((value * duration).toLong())
+                if (!dragging) seekTo(value)
             },
             valueRange = 0f..1f,
             activeColor = OnArt,
             trackColor = Color.White.copy(alpha = 0.25f),
             onDragStateChange = { isDragging ->
                 // A touch also starts a "drag", so begin from the current spot, not a stale one.
-                if (isDragging) dragValue = state.positionMs.toFloat() / duration
-                else onSeek((dragValue * duration).toLong())
+                if (isDragging) dragValue = state.progress else seekTo(dragValue)
                 dragging = isDragging
             }
         )
@@ -556,7 +560,7 @@ private fun SeekBar(state: PlayerState, onSeek: (Long) -> Unit) {
             SingleLine(formatDuration(position), TuneTheme.type.caption.copy(color = OnArtSecondary))
             Spacer(Modifier.weight(1f))
             SingleLine(
-                "-" + formatDuration(state.durationMs - position),
+                "-" + formatDuration(duration - position),
                 TuneTheme.type.caption.copy(color = OnArtSecondary)
             )
         }
@@ -670,7 +674,6 @@ fun MiniPlayer(
     val scope = rememberCoroutineScope()
     val lift = remember { Animatable(0f) }
     val expandDistance = with(LocalDensity.current) { 32.dp.toPx() }
-    val progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
     val titleColor = if (docked) Color.White else colors.label
     val subtitleColor = if (docked) colors.onChrome else colors.secondaryLabel
     val trackColor = if (docked) Color.White.copy(alpha = 0.14f) else colors.separator
@@ -701,7 +704,7 @@ fun MiniPlayer(
                 val top = size.height - line
                 val corner = CornerRadius(line / 2)
                 drawRoundRect(trackColor, Offset(inset, top), Size(width, line), corner)
-                drawRoundRect(titleColor, Offset(inset, top), Size(width * progress, line), corner)
+                drawRoundRect(titleColor, Offset(inset, top), Size(width * state.progress, line), corner)
             }
             .height(if (docked) 60.dp else 64.dp)
             .padding(start = if (docked) 6.dp else 10.dp, end = 4.dp, bottom = if (docked) 4.dp else 0.dp),

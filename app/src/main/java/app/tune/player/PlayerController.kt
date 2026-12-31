@@ -3,11 +3,14 @@ package app.tune.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.tune.data.Song
@@ -17,8 +20,11 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -52,10 +58,18 @@ data class PlayerState(
     /** Asked to play but still waiting for data, e.g. a stream on a slow network. */
     val isBuffering: Boolean = false,
     val positionMs: Long = 0,
+    /** 0 while unknown. */
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF
-)
+) {
+    /** How much of the song has played, 0..1. An unknown length reads as the start, not the end. */
+    val progress: Float
+        get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+}
+
+/** A streamed song that broke off at [positionMs]: the link died or the network went away. */
+class BrokenPreview(val videoId: String, val positionMs: Long)
 
 /**------------------------------------------------------------------------------------------------
  * Controller
@@ -75,12 +89,22 @@ class PlayerController(
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
+    private val _brokenPreviews = MutableSharedFlow<BrokenPreview>(extraBufferCapacity = 1)
+    val brokenPreviews: SharedFlow<BrokenPreview> = _brokenPreviews.asSharedFlow()
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
                 saveModes(player)
             }
             publish(player)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // On pause it can wait: play prepares the song anew and lands here again if need be.
+            if (controller?.playWhenReady != true) return
+            val videoId = state.value.nowPlaying?.previewVideoId ?: return
+            _brokenPreviews.tryEmit(BrokenPreview(videoId, state.value.positionMs))
         }
     }
 
@@ -116,7 +140,7 @@ class PlayerController(
         val item = MediaItem.Builder()
             .setMediaId(PREVIEW_PREFIX + track.videoId)
             .setUri(streamUrl)
-            .setMediaMetadata(metadata(track.title, track.artist, Uri.parse(track.thumbnailUrl)))
+            .setMediaMetadata(metadata(track.title, track.artist, track.durationMs, Uri.parse(track.thumbnailUrl)))
             .build()
         player.setMediaItem(item, startMs)
         player.prepare()
@@ -128,6 +152,11 @@ class PlayerController(
         when {
             it.playbackState == Player.STATE_ENDED -> {
                 it.seekTo(0)
+                it.play()
+            }
+            // Stopped by an error: it still "wants" to play, but only a new prepare starts it.
+            it.playbackState == Player.STATE_IDLE -> {
+                it.prepare()
                 it.play()
             }
             it.playWhenReady -> it.pause()
@@ -215,7 +244,7 @@ class PlayerController(
             isPlaying = player.isPlaying,
             isBuffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING,
             positionMs = player.currentPosition.coerceAtLeast(0),
-            durationMs = player.duration.takeIf { it > 0 } ?: 0,
+            durationMs = player.knownDurationMs(),
             shuffle = player.shuffleModeEnabled,
             repeatMode = player.repeatMode
         )
@@ -230,7 +259,7 @@ class PlayerController(
                 _state.update {
                     it.copy(
                         positionMs = player.currentPosition,
-                        durationMs = player.duration.takeIf { d -> d > 0 } ?: it.durationMs
+                        durationMs = player.knownDurationMs()
                     )
                 }
                 delay(PROGRESS_TICK_MS)
@@ -238,17 +267,24 @@ class PlayerController(
         }
     }
 
+    /** Until the player has read the length from the audio, the one from the song's details. */
+    @OptIn(UnstableApi::class)
+    private fun Player.knownDurationMs(): Long =
+        duration.takeIf { it > 0 } ?: currentMediaItem?.mediaMetadata?.durationMs ?: 0
+
     private fun Song.toMediaItem(): MediaItem =
         MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(Uri.fromFile(File(filePath)))
-            .setMediaMetadata(metadata(title, artist, artworkPath?.let { Uri.fromFile(File(it)) }))
+            .setMediaMetadata(metadata(title, artist, durationMs, artworkPath?.let { Uri.fromFile(File(it)) }))
             .build()
 
-    private fun metadata(title: String, artist: String, artwork: Uri?): MediaMetadata =
+    @OptIn(UnstableApi::class)
+    private fun metadata(title: String, artist: String, durationMs: Long, artwork: Uri?): MediaMetadata =
         MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
+            .setDurationMs(durationMs.takeIf { it > 0 })
             .setArtworkUri(artwork)
             .build()
 

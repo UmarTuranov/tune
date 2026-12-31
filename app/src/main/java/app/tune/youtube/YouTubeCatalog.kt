@@ -5,6 +5,8 @@ import app.tune.convert.Converter
 import app.tune.convert.TrackMetadata
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,6 +14,11 @@ import org.json.JSONObject
 
 private const val MIN_DURATION_MS = 60_000L
 private const val MAX_DURATION_MS = 10 * 60_000L
+
+/** About every third link is cut short, so three in a row are rare. */
+private const val LINK_ATTEMPTS = 3
+private const val LINK_CHECK_TIMEOUT_MS = 5_000
+private val lengthParameter = Regex("[?&]clen=(\\d+)")
 private val youtubeId = Regex("^[A-Za-z0-9_-]{11}$")
 
 /** Videos that are rarely the song itself. */
@@ -85,11 +92,33 @@ class YouTubeCatalog(private val converter: Converter) {
      * A direct link to the song's audio for the player to stream, nothing saved. Links
      * live about six hours; m4a first, as every Android decoder plays it. The link only
      * opens with the headers of the client yt-dlp fetched it as, so they come along.
+     *
+     * At random YouTube hands out a link that serves only the song's first megabyte and
+     * answers 403 to the rest; asking again usually gives a whole one.
      */
     suspend fun stream(videoId: String): Stream {
         converter.ensureEngine()
         streamRun?.let(YoutubeDL.getInstance()::destroyProcessById)
-        return converter.withFastClient { args -> fetchStream(videoId, args) }
+        repeat(LINK_ATTEMPTS) {
+            val stream = converter.withFastClient { args -> fetchStream(videoId, args) }
+            if (servesWholeSong(stream)) return stream
+        }
+        error("YouTube gave only cut short links")
+    }
+
+    /** Asks for the song's last byte: a cut short link refuses it. */
+    private suspend fun servesWholeSong(stream: Stream): Boolean = withContext(Dispatchers.IO) {
+        val length = lengthParameter.find(stream.url)?.groupValues?.get(1)?.toLong() ?: return@withContext true
+        val connection = URL(stream.url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = LINK_CHECK_TIMEOUT_MS
+            connection.readTimeout = LINK_CHECK_TIMEOUT_MS
+            stream.headers.forEach(connection::setRequestProperty)
+            connection.setRequestProperty("Range", "bytes=${length - 1}-")
+            connection.responseCode in 200..299
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private suspend fun fetchStream(videoId: String, extractorArgs: String?): Stream {
