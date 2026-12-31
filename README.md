@@ -7,12 +7,12 @@
 
 ## Скачать
 
-Последняя версия: **[Tune 1.4.4](https://github.com/UmarTuranov/tune/releases/tag/v1.4.4)**
+Последняя версия: **[Tune 1.4.5](https://github.com/UmarTuranov/tune/releases/tag/v1.4.5)**
 
 | Файл | Для каких устройств |
 |---|---|
-| [tune-1.4.4-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.4.4/tune-1.4.4-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
-| [tune-1.4.4-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.4.4/tune-1.4.4-armeabi-v7a.apk) | старые 32-битные устройства |
+| [tune-1.4.5-arm64-v8a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.4.5/tune-1.4.5-arm64-v8a.apk) | почти все телефоны и планшеты последних лет |
+| [tune-1.4.5-armeabi-v7a.apk](https://github.com/UmarTuranov/tune/releases/download/v1.4.5/tune-1.4.5-armeabi-v7a.apk) | старые 32-битные устройства |
 
 Все версии лежат на странице [Releases](https://github.com/UmarTuranov/tune/releases).
 Нужен Android 8.0 или новее.
